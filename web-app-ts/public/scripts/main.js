@@ -485,17 +485,22 @@ async function loadCurrentClanBattleBossNamesForPosting() {
 }
 
 function parseTimelinePartyMember(line) {
-    const match = line.match(/^(.*?)\s+★(\d+)\s+Lv(\d+)\s+RANK(\d+)$/);
+    const match = line.match(/^(.*?)\s+★(\d+)\s+Lv(\d+)\s+RANK(\d+)(?:\s+コネクトRANK(\d+))?$/);
     if (!match) {
         throw new Error(`パーティ編成の形式が不正です: ${line}`);
     }
 
-    return {
+    const member = {
         name: match[1].trim(),
         star: Number(match[2]),
         level: Number(match[3]),
         rank: Number(match[4])
     };
+    if (match[5]) {
+        member.connectRank = Number(match[5]);
+    }
+
+    return member;
 }
 
 function parseTimelineUbEvent(line) {

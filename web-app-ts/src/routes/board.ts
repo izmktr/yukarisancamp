@@ -40,6 +40,7 @@ type TimelinePartyMember = {
   star: number;
   level: number;
   rank: number;
+  connectRank?: number;
 };
 
 type BoardDetailPartyMember = {
@@ -47,6 +48,7 @@ type BoardDetailPartyMember = {
   star: number | null;
   level: number | null;
   rank: number | null;
+  connectRank: number | null;
   imagePath: string | null;
 };
 
@@ -126,7 +128,8 @@ function isTimelinePartyMember(value: unknown): value is TimelinePartyMember {
   return typeof member.name === 'string'
     && Number.isInteger(member.star)
     && Number.isInteger(member.level)
-    && Number.isInteger(member.rank);
+    && Number.isInteger(member.rank)
+    && (typeof member.connectRank === 'undefined' || Number.isInteger(member.connectRank));
 }
 
 function isTimelineUbEvent(value: unknown): value is TimelineUbEvent {
@@ -205,13 +208,14 @@ function resolveCharacterImagePath(name: string): string | null {
 }
 
 function parseLegacyPartyMember(value: string): BoardDetailPartyMember {
-  const match = value.match(/^(.*?)\s+★(\d+)\s+Lv(\d+)\s+RANK(\d+)$/i);
+  const match = value.match(/^(.*?)\s+★(\d+)\s+Lv(\d+)\s+RANK(\d+)(?:\s+コネクトRANK(\d+))?$/i);
   if (!match) {
     return {
       name: value,
       star: null,
       level: null,
       rank: null,
+      connectRank: null,
       imagePath: resolveCharacterImagePath(value)
     };
   }
@@ -222,6 +226,7 @@ function parseLegacyPartyMember(value: string): BoardDetailPartyMember {
     star: Number(match[2]),
     level: Number(match[3]),
     rank: Number(match[4]),
+    connectRank: match[5] ? Number(match[5]) : null,
     imagePath: resolveCharacterImagePath(name)
   };
 }
@@ -238,6 +243,7 @@ function resolveBoardDetailPartyMembers(party: unknown): BoardDetailPartyMember[
         star: member.star,
         level: member.level,
         rank: member.rank,
+        connectRank: member.connectRank ?? null,
         imagePath: resolveCharacterImagePath(member.name)
       }];
     }

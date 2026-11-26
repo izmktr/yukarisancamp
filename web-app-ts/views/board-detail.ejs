@@ -130,6 +130,7 @@
                             if (member.star !== null) stats.push(`★${member.star}`);
                             if (member.level !== null) stats.push(`Lv${member.level}`);
                             if (member.rank !== null) stats.push(`RANK${member.rank}`);
+                            if (member.connectRank !== null) stats.push(`CR:${member.connectRank}`);
                         %><%= stats.length > 0 ? stats.join(' ') : '' %></div>
                     </div>
                 <% }); %>
