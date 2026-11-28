@@ -374,6 +374,7 @@ class NextBotApp:
         self.clanbattle_setting = setting
         for clan in self._clans.values():
             clan.clanbattle_setting = setting
+            clan.UpdateDamageControlBossNames()
         print(f"setting_clanbattle を再読み込みしました: {setting}")
 
     async def _reset_all_member_attacktimes(self) -> None:

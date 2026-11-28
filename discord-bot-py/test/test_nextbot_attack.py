@@ -1127,13 +1127,18 @@ class AttackTests(unittest.IsolatedAsyncioTestCase):
         message = cast(discord.Message, self.create_message())
         discord_member = cast(discord.Member, self.create_discord_member())
         clan.TemporaryMessage = MagicMock()
-        setting: dict[str, Any] = {"id": 0, "yearmonth": "202609"}
+        setting: dict[str, Any] = {
+            "id": 0,
+            "yearmonth": "202609",
+            "bossname": [f"新ボス{i}" for i in range(constants.BOSSNUMBER)],
+        }
         supabase.get_clanbattle_setting.return_value = setting
 
         result = await clan.SettingReload(message, discord_member, "")
 
         self.assertTrue(result)
         self.assertIs(clan.clanbattle_setting, setting)
+        self.assertEqual(clan.damagecontrol[0].bossname, "1:新ボス0")
         supabase.get_clanbattle_setting.assert_called_once_with()
         clan.TemporaryMessage.assert_called_once_with(message.channel, "設定を再読み込みしました")
 
@@ -1892,7 +1897,9 @@ class AttackTests(unittest.IsolatedAsyncioTestCase):
         app.supabase.get_clanbattle_setting.return_value = {
             "startDate": "2026-07-25",
             "endDate": "2026-07-30",
+            "bossname": [f"新ボス{i}" for i in range(constants.BOSSNUMBER)],
         }
+        clan.damagecontrol[0].SetBossName("1:古いボス")
         member.Attack(2, 1, "2000-01-01")
         attack_message = self.create_message()
         member.attackmessage = attack_message
@@ -1926,6 +1933,7 @@ class AttackTests(unittest.IsolatedAsyncioTestCase):
         web_post.delete.assert_not_awaited()
         self.assertNotIn("攻撃中", clan.Status())
         self.assertEqual(clan.clanbattle_setting["startDate"], "2026-07-25")
+        self.assertEqual(clan.damagecontrol[0].bossname, "1:新ボス0")
         channel.send.assert_not_awaited()
 
     async def test_five_am_skips_status_for_zero_attack_clans(self) -> None:

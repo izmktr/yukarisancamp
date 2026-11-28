@@ -344,6 +344,10 @@ class Clan(MessageRouter):
 
         return f"{bidx}:{bossname}"
 
+    def UpdateDamageControlBossNames(self) -> None:
+        for boss_index, damage_control in enumerate(self.damagecontrol, start=1):
+            damage_control.SetBossName(self.BossLabel(boss_index))
+
     async def SetBossLap(self, bidx : int, lap : int) -> bool:
         if not constants.is_valid_boss(bidx) or lap < 1:
             return False
@@ -1120,6 +1124,7 @@ class Clan(MessageRouter):
             return False
 
         self.clanbattle_setting = setting
+        self.UpdateDamageControlBossNames()
         self.TemporaryMessage(message.channel, '設定を再読み込みしました')
         return True
 
