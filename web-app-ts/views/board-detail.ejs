@@ -1,13 +1,5 @@
 <div class="page-content">
         <% 
-            const difficultyLabelByLevel = {
-                1: 'フルオート',
-                2: 'セミオート',
-                3: '簡単',
-                4: '普通',
-                5: '高難度'
-            };
-            const difficultyValue = difficultyLabelByLevel[Number(article.difficulty)] || '';
             const postCommentText = article.postComment || article.postcomment || '';
             const visibilityRaw = String(article.visibility || article.visibilality || '').toLowerCase();
             const visibilityLabelByValue = {
@@ -86,10 +78,6 @@
                     <div class="post-info-pill" role="group" aria-label="ダメージ">
                         <span class="post-info-pill-key">ダメージ</span>
                         <span class="post-info-pill-value"><%= damageValue %></span>
-                    </div>
-                    <div class="post-info-pill" role="group" aria-label="難易度">
-                        <span class="post-info-pill-key">難易度</span>
-                        <span class="post-info-pill-value"><%= difficultyValue %></span>
                     </div>
                     <div class="post-info-pill" role="group" aria-label="公開範囲">
                         <span class="post-info-pill-key">公開範囲</span>

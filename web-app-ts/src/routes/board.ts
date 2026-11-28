@@ -727,13 +727,6 @@ router.get('/', async (req, res) => {
       clan: 'クラン',
       self: '自分'
     };
-    const difficultyLabelByValue: Record<string, string> = {
-      '1': 'フルオート',
-      '2': 'セミオート',
-      '3': '簡単',
-      '4': '普通',
-      '5': '高難度'
-    };
     const modeLabelByValue: Record<string, string> = {
       full: 'フル',
       agro: '持ち越し',
@@ -744,7 +737,6 @@ router.get('/', async (req, res) => {
     const articles = rows.flatMap((row) => {
       const article = boardRowToArticle(row);
       const visibilityRaw = String(article.visibility || '').toLowerCase().trim();
-      const difficultyRaw = String(article.difficulty ?? '').trim();
       const modeRaw = String(article.mode || '').toLowerCase().trim();
       const isVisibleToCurrentUser = canViewArticle(article, userSession);
       if (!isVisibleToCurrentUser) {
@@ -752,17 +744,20 @@ router.get('/', async (req, res) => {
       }
 
       const partyMembers = resolveBoardDetailPartyMembers(article.party).slice().reverse();
+      const ubRows = resolveBoardDetailUbRows(article);
+      const isActiveOperation = (ubRow: BoardDetailUbRow) => ubRow.activeIcons.length > 0 || ubRow.autoActive;
+      const isRedOperation = (ubRow: BoardDetailUbRow) => ubRow.timing || (ubRow.isAddedRow && isActiveOperation(ubRow));
+      const redOperationCount = ubRows.filter(isRedOperation).length;
+      const operationCount = ubRows.filter((ubRow) => isRedOperation(ubRow) || isActiveOperation(ubRow)).length;
       return [{
         id: String(article.uniqueId || article.legacyId || row.legacy_id || row.id),
         title: typeof article.postTitle === 'string' && article.postTitle.trim().length > 0
           ? article.postTitle.trim()
           : (typeof article.mode === 'string' && article.mode.trim().length > 0 ? article.mode.trim() : '無題'),
         authorName: resolveArticleAuthorName(article) || '未設定',
-        difficultyValue: difficultyRaw,
-        difficultyLabel: difficultyLabelByValue[difficultyRaw] || '-',
-        modeValue: modeRaw,
+        operationCount,
+        redOperationCount,
         modeLabel: modeLabelByValue[modeRaw] || (typeof article.mode === 'string' ? article.mode : '-'),
-        visibilityValue: visibilityRaw,
         visibilityLabel: visibilityLabelByValue[visibilityRaw] || visibilityRaw || '-',
         partyMembers: partyMembers.slice(0, 5).map((member) => ({
           name: member.name,

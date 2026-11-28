@@ -1312,73 +1312,6 @@ body {
     font-weight: 700;
 }
 
-.board-filter-header {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-}
-
-.board-filter-icon-btn {
-    width: 24px;
-    height: 24px;
-    border: 1px solid #c9d7ff;
-    border-radius: 50%;
-    background: #eef3ff;
-    color: #2f4ca3;
-    font-size: 0.75rem;
-    font-weight: 700;
-    line-height: 1;
-    cursor: pointer;
-    padding: 0;
-}
-
-.board-filter-icon-btn:hover {
-    background: #e3ebff;
-}
-
-.board-filter-icon-btn.is-active {
-    background: #2f4ca3;
-    border-color: #2f4ca3;
-    color: #ffffff;
-}
-
-.board-filter-menu {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    min-width: 160px;
-    padding: 0.25rem;
-    border: 1px solid #c9d7ff;
-    border-radius: 8px;
-    background: #ffffff;
-    color: #2f3c62;
-    z-index: 10;
-    box-shadow: 0 8px 18px rgba(21, 37, 84, 0.15);
-}
-
-.board-filter-menu-item {
-    width: 100%;
-    border: none;
-    background: transparent;
-    color: #2f3c62;
-    text-align: left;
-    padding: 0.45rem 0.55rem;
-    border-radius: 6px;
-    font-size: 0.84rem;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.board-filter-menu-item:hover {
-    background: #eef3ff;
-}
-
-.board-filter-menu-item.is-active {
-    background: #2f4ca3;
-    color: #ffffff;
-}
-
 .board-list-table tbody tr:last-child td {
     border-bottom: none;
 }
@@ -2014,15 +1947,6 @@ body {
     padding-top: 0.45rem;
 }
 
-.post-info-row-difficulty {
-    align-items: center;
-}
-
-.post-info-row-difficulty label {
-    padding-top: 0;
-    line-height: 1.2;
-}
-
 .post-info-input,
 .post-info-textarea {
     width: 100%;
@@ -2093,12 +2017,6 @@ body {
     gap: 0.5rem;
 }
 
-.post-info-toggle-wrap-difficulty {
-    flex-direction: row;
-    align-items: center;
-    gap: 0.75rem;
-}
-
 .post-toggle-group {
     display: flex;
     flex-wrap: wrap;
@@ -2128,18 +2046,6 @@ body {
     border-color: #d5ddec;
     color: #9aa7c5;
     cursor: not-allowed;
-}
-
-.post-difficulty-help-text {
-    margin: 0;
-    color: #4a5783;
-    font-size: 0.86rem;
-    line-height: 1.2;
-}
-
-.post-info-row-difficulty .post-difficulty-help-text {
-    margin-bottom: 0;
-    color: #4a5783;
 }
 
 .ub-table-wrapper {

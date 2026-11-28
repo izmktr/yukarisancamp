@@ -15,7 +15,7 @@
     <section id="board-help-panel" class="board-help-panel" hidden>
         <h3>記事編集の使い方</h3>
         <ul>
-            <li>投稿情報でタイトル、コメント、難易度、公開範囲、種別を編集します。</li>
+            <li>投稿情報でタイトル、コメント、公開範囲、種別を編集します。</li>
             <li>ユニオンバースト発動時間のキャラアイコン、Autoをクリックすると、Setを切り替えます。</li>
             <li><img src="/images/icon_comment.png" alt="コメント追加" class="ub-action-btn-image" /> コメント追加: コメント入力欄が追加されます。タイミング指示や注意事項を記入できます。</li>
             <li><img src="/images/icon_add_line.png" alt="下に行を追加" class="ub-action-btn-image" /> 下に行を追加: 編集行が1行追加されます。UB発動タイミング以外で切り替える時に使用します。</li>
@@ -73,21 +73,6 @@
             <div class="post-info-row">
                 <label for="post-comment-input">コメント</label>
                 <textarea id="post-comment-input" class="post-info-textarea" rows="3" aria-label="コメント"></textarea>
-            </div>
-
-            <div class="post-info-row post-info-row-difficulty">
-                <label>難易度</label>
-                <div class="post-info-toggle-wrap post-info-toggle-wrap-difficulty">
-                    <input type="hidden" id="post-difficulty-value" value="easy" />
-                    <div class="post-toggle-group" data-group="difficulty" role="group" aria-label="難易度">
-                        <button type="button" class="post-toggle-btn" data-value="full-auto">フルオート</button>
-                        <button type="button" class="post-toggle-btn" data-value="semi-auto">セミオート</button>
-                        <button type="button" class="post-toggle-btn is-active" data-value="easy">簡単</button>
-                        <button type="button" class="post-toggle-btn" data-value="normal">普通</button>
-                        <button type="button" class="post-toggle-btn" data-value="hard">高難度</button>
-                    </div>
-                    <p class="post-difficulty-help-text">目押しする回数が3回以下で、猶予が長め</p>
-                </div>
             </div>
 
             <div class="post-info-row">
@@ -294,27 +279,6 @@
         const DISPLAY_MODE_ALL = 'all';
         const DISPLAY_MODE_OPERATION = 'operation';
         const DISPLAY_MODE_OPERATION_PLUS_PREV = 'operation-plus-prev';
-        const DIFFICULTY_HELP_TEXT = {
-            'full-auto': 'バトル開始時にセットし、最後まで切り替えない',
-            'semi-auto': 'UB演出中、または猶予1秒以上ある切り替えのみ',
-            easy: '目押しする回数が3回以下で、猶予が長め',
-            normal: '目押しする回数が4回以上',
-            hard: '目押しの猶予が短く、失敗が多い',
-        };
-        const DIFFICULTY_VALUE_TO_LEVEL = {
-            'full-auto': 1,
-            'semi-auto': 2,
-            easy: 3,
-            normal: 4,
-            hard: 5,
-        };
-        const DIFFICULTY_LEVEL_TO_VALUE = {
-            1: 'full-auto',
-            2: 'semi-auto',
-            3: 'easy',
-            4: 'normal',
-            5: 'hard',
-        };
         let currentDisplayMode = DISPLAY_MODE_ALL;
         const IS_LOGGED_IN = <%- JSON.stringify(!!isLoggedIn) %>;
         const CAN_SELECT_CLAN_VISIBILITY = <%- JSON.stringify(!!canSelectClanVisibility) %>;
@@ -493,13 +457,6 @@
             if (hiddenInput instanceof HTMLInputElement) {
                 hiddenInput.value = target.dataset.value || '';
             }
-
-            if (groupName === 'difficulty') {
-                const helpText = document.querySelector('.post-difficulty-help-text');
-                if (helpText) {
-                    helpText.textContent = DIFFICULTY_HELP_TEXT[target.dataset.value || 'easy'] || DIFFICULTY_HELP_TEXT.easy;
-                }
-            }
         }
 
         function getDecodedUbText(row) {
@@ -569,7 +526,6 @@
             const base = JSON.parse(JSON.stringify(originalArticle || {}));
             const titleInput = document.getElementById('post-title-input');
             const commentInput = document.getElementById('post-comment-input');
-            const difficultyInput = document.getElementById('post-difficulty-value');
             const visibilityInput = document.getElementById('post-visibility-value');
             const modeInput = document.getElementById('post-mode-value');
 
@@ -578,10 +534,6 @@
             }
             if (commentInput instanceof HTMLTextAreaElement) {
                 base.postComment = commentInput.value;
-            }
-            if (difficultyInput instanceof HTMLInputElement) {
-                const mapped = DIFFICULTY_VALUE_TO_LEVEL[difficultyInput.value] || 3;
-                base.difficulty = mapped;
             }
             if (visibilityInput instanceof HTMLInputElement) {
                 base.visibility = visibilityInput.value || 'self';
@@ -637,9 +589,6 @@
                 commentInput.value = originalArticle.postComment;
             }
 
-            const difficultyValue = DIFFICULTY_LEVEL_TO_VALUE[Number(originalArticle.difficulty)] || 'easy';
-            setActiveToggle('difficulty', difficultyValue);
-
             const visibilityValue = typeof originalArticle.visibility === 'string' ? originalArticle.visibility : 'self';
             setActiveToggle('visibility', visibilityValue);
 
@@ -648,14 +597,6 @@
         }
 
         function setupPostInfoToggles() {
-            const updateDifficultyHelp = (value) => {
-                const helpText = document.querySelector('.post-difficulty-help-text');
-                if (!helpText) {
-                    return;
-                }
-                helpText.textContent = DIFFICULTY_HELP_TEXT[value] || DIFFICULTY_HELP_TEXT.easy;
-            };
-
             document.querySelectorAll('.post-toggle-group').forEach((group) => {
                 const groupName = group.dataset.group;
                 const buttons = Array.from(group.querySelectorAll('.post-toggle-btn'));
@@ -676,20 +617,12 @@
                         if (hiddenInput instanceof HTMLInputElement) {
                             hiddenInput.value = button.dataset.value || '';
                         }
-
-                        if (groupName === 'difficulty') {
-                            updateDifficultyHelp(button.dataset.value || 'easy');
-                        }
                     });
                 });
 
                 const activeButton = group.querySelector('.post-toggle-btn.is-active');
                 if (activeButton && hiddenInput instanceof HTMLInputElement) {
                     hiddenInput.value = activeButton.dataset.value || '';
-                }
-
-                if (groupName === 'difficulty') {
-                    updateDifficultyHelp((activeButton && activeButton.dataset.value) || 'easy');
                 }
             });
         }

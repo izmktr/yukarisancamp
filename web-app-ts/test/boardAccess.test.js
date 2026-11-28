@@ -1,6 +1,8 @@
 require('ts-node').register({ files: true });
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const path = require('node:path');
+const ejs = require('ejs');
 const { canViewArticle } = require('../src/utils/boardAccess');
 const service = require('../src/services/boardSupabase');
 const router = require('../src/api/board').default;
@@ -98,4 +100,36 @@ test('HTML list includes same-clan posts and row authorship takes priority over 
   const article = service.boardRowToArticle(stored);
   assert.equal(article.author_id,'owner');
   assert.equal(article.authorid,'owner');
+});
+
+test('HTML board list counts active and red timeline rows once', async t => {
+  const withOperations = row('all','operations');
+  withOperations.raw_article.ubTimeline = [
+    { time: '1:00', character: '', activeIcons: [0], autoActive: false, timing: false, isAddedRow: false },
+    { time: '0:50', character: '', activeIcons: [], autoActive: false, timing: true, isAddedRow: false },
+    { time: '0:40', character: '', activeIcons: [1], autoActive: false, timing: false, isAddedRow: true },
+    { time: '0:30', character: '', activeIcons: [], autoActive: true, timing: false, isAddedRow: false },
+    { time: '0:20', character: '', activeIcons: [2], autoActive: false, timing: true, isAddedRow: false },
+    { time: '0:10', character: '', activeIcons: [], autoActive: false, timing: false, isAddedRow: false }
+  ];
+  const withoutOperations = row('all','empty');
+  withoutOperations.raw_article.ubTimeline = [];
+  t.mock.method(service,'listCurrentMonthBoardPosts',async () => [withOperations,withoutOperations]);
+
+  const result = await request(pageRouter,'get','/',undefined);
+
+  assert.deepEqual(result.body.articles.map(article => [article.operationCount, article.redOperationCount]), [[5,3],[0,0]]);
+  assert.equal(result.body.articles[0].difficultyLabel, undefined);
+  const html = await ejs.renderFile(path.join(__dirname,'../views/board.ejs'), {
+    ...result.body,
+    isLoggedIn: false
+  });
+  assert.match(html, /<td data-label="操作数">5 \(3\)<\/td>/);
+  assert.doesNotMatch(html, /board-filter|絞り込み/);
+});
+
+test('new board article parsing does not set difficulty', async () => {
+  const result = await request(pageRouter,'post','/edit',owner,{timelog:'クランモード 3段階目 ボス\n100ダメージ'});
+
+  assert.equal(Object.hasOwn(result.body.article,'difficulty'), false);
 });
