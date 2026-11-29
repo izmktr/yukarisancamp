@@ -107,6 +107,8 @@ Supabaseダッシュボードから取得します。
   - `battle_time_seconds` integer
   - `battle_date` timestamptz
   - `difficulty` smallint
+  - `operation_count` integer null（操作行数）
+  - `red_operation_count` integer null（赤い操作行数）
   - `visibility` text（`all` / `clan` / `self`）
   - `post_comment` text
   - `party` jsonb
@@ -119,6 +121,8 @@ Supabaseダッシュボードから取得します。
 - `setting_clanbattle` は `id = 0` の 1 件だけを持つ前提です。
 - `board_posts_current_month` ビューを使うと、今月分だけを取得できます。
 - `party`, `ub_rows`, `raw_article` は JSONB にしておくと、現行のファイル保存データをそのまま移しやすいです。
+- 既存環境ではアプリ更新前に `document/board_operation_count_migration.sql` を Supabase SQL Editor で実行します。既存記事は操作数が未計算のため「-」と表示され、保存時に算出されます。
+- 掲示板一覧は操作数の列と一覧に必要な項目のみ取得し、`ub_rows` や `raw_article` 全体を転送しません。
 - 一覧表示は `board_posts` だけを見れば足りるようにして、詳細画面では `party` と `ub_rows` を展開する想定です。
 - 既存の `board` ルーティングは、移行後にファイルではなくこのテーブルを参照する形へ置き換えます。
 

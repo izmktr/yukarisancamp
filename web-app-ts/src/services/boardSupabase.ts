@@ -1,3 +1,5 @@
+import { countBoardOperations } from '../utils/boardOperationCount';
+
 type SupabaseConfig = {
   url: string;
   secretKey: string;
@@ -16,6 +18,8 @@ export type BoardSupabaseRow = {
   battle_time_seconds: number;
   battle_date: string;
   difficulty: number;
+  operation_count: number | null;
+  red_operation_count: number | null;
   visibility: string;
   post_comment: string;
   party: unknown;
@@ -23,6 +27,21 @@ export type BoardSupabaseRow = {
   raw_article: unknown;
   created_at: string;
   updated_at: string;
+};
+
+export type BoardListRow = Pick<BoardSupabaseRow,
+  'id' | 'legacy_id' | 'author_id' | 'author_name' | 'post_title' | 'mode' | 'visibility' |
+  'party' | 'operation_count' | 'red_operation_count'> & {
+  raw_visibility: string | null;
+  raw_authorclanid: string | null;
+  raw_discord_server: string | null;
+  raw_author_name: string | null;
+  raw_authorname: string | null;
+  raw_author_name_camel: string | null;
+  raw_display_name: string | null;
+  raw_user_name: string | null;
+  raw_title: string | null;
+  raw_party: unknown;
 };
 
 export type ParsedBoardTimelog = {
@@ -237,6 +256,23 @@ export async function listCurrentMonthBoardPosts(): Promise<BoardSupabaseRow[]> 
   });
 }
 
+export async function listCurrentMonthBoardSummaries(): Promise<BoardListRow[]> {
+  const yearmonth = await getCurrentClanBattleYearMonth();
+  const select = [
+    'id', 'legacy_id', 'author_id', 'author_name', 'post_title', 'mode', 'visibility',
+    'party', 'operation_count', 'red_operation_count',
+    'raw_visibility:raw_article->>visibility', 'raw_authorclanid:raw_article->>authorclanid',
+    'raw_discord_server:raw_article->setting->>discord_server',
+    'raw_author_name:raw_article->>author_name', 'raw_authorname:raw_article->>authorname',
+    'raw_author_name_camel:raw_article->>authorName', 'raw_display_name:raw_article->>displayName',
+    'raw_user_name:raw_article->>userName', 'raw_title:raw_article->>postTitle',
+    'raw_party:raw_article->party'
+  ].join(',');
+  return await supabaseRequest<BoardListRow[]>(`board_posts?select=${encodeURIComponent(select)}&yearmonth=eq.${encodeURIComponent(yearmonth)}&order=created_at.desc`, {
+    method: 'GET'
+  });
+}
+
 export async function getCurrentMonthBoardPostByLegacyId(legacyId: string): Promise<BoardSupabaseRow | null> {
   const yearmonth = await getCurrentClanBattleYearMonth();
   const rows = await supabaseRequest<BoardSupabaseRow[]>(`board_posts?select=*&legacy_id=eq.${encodeURIComponent(legacyId)}&yearmonth=eq.${encodeURIComponent(yearmonth)}&limit=1`, {
@@ -260,6 +296,7 @@ export async function upsertBoardPost(input: BoardUpsertInput): Promise<BoardSup
     throw new Error('Supabase is not configured');
   }
 
+  const counts = countBoardOperations(input.article);
   const response = await fetch(`${getSupabaseTableEndpoint(config, 'board_posts')}?on_conflict=legacy_id`, {
     method: 'POST',
     headers: {
@@ -280,6 +317,8 @@ export async function upsertBoardPost(input: BoardUpsertInput): Promise<BoardSup
       battle_time_seconds: input.battleTimeSeconds,
       battle_date: input.battleDateIso,
       difficulty: normalizeDifficultyValue(input.article.difficulty),
+      operation_count: counts?.operationCount ?? null,
+      red_operation_count: counts?.redOperationCount ?? null,
       visibility: normalizeVisibilityValue(input.article.visibility),
       post_comment: normalizeStringValue(input.article.postComment) || normalizeStringValue(input.article.postcomment),
       party: Array.isArray(input.article.party) ? input.article.party : [],

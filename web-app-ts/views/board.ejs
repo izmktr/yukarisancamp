@@ -62,7 +62,7 @@
                                         <% } %>
                                     </div>
                                 </td>
-                                <td data-label="操作数"><%= article.operationCount %> (<%= article.redOperationCount %>)</td>
+                                <td data-label="操作数"><% if (article.operationCount != null && article.redOperationCount != null) { %><%= article.operationCount %> (<%= article.redOperationCount %>)<% } else { %>-<% } %></td>
                                 <td data-label="モード"><%= article.modeLabel || '-' %></td>
                                 <td data-label="公開範囲"><%= article.visibilityLabel || '-' %></td>
                             </tr>

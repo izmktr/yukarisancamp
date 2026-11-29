@@ -30,6 +30,8 @@ create table if not exists public.board_posts (
   battle_time_seconds integer not null,
   battle_date timestamptz not null,
   difficulty smallint not null,
+  operation_count integer null,
+  red_operation_count integer null,
   visibility text not null,
   post_comment text not null default '',
   party jsonb not null default '[]'::jsonb,
@@ -40,6 +42,11 @@ create table if not exists public.board_posts (
   constraint board_posts_yearmonth_check check (yearmonth ~ '^\d{6}$'),
   constraint board_posts_visibility_check check (visibility in ('all', 'clan', 'self')),
   constraint board_posts_difficulty_check check (difficulty between 1 and 5),
+  constraint board_posts_operation_count_check check (
+    (operation_count is null and red_operation_count is null)
+    or (operation_count is not null and red_operation_count is not null
+      and operation_count >= 0 and red_operation_count >= 0 and red_operation_count <= operation_count)
+  ),
   constraint board_posts_mode_check check (mode in ('full', 'agro', 'rank2', 'rank3')),
   constraint board_posts_damage_check check (damage >= 0),
   constraint board_posts_battle_time_seconds_check check (battle_time_seconds >= 0)

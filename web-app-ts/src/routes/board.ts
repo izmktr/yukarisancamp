@@ -8,6 +8,7 @@ import {
   getAnyBoardPostByLegacyId,
   getCurrentMonthBoardPostByLegacyId,
   listCurrentMonthBoardPosts,
+  listCurrentMonthBoardSummaries,
   normalizeBattleDateIso,
   normalizeBattleTimeSeconds,
   upsertBoardPost
@@ -721,7 +722,7 @@ router.get('/', async (req, res) => {
   try {
     const auth = getAuthViewData(req);
     const userSession = req.session.user as any;
-    const rows = await listCurrentMonthBoardPosts();
+    const rows = await listCurrentMonthBoardSummaries();
     const visibilityLabelByValue: Record<string, string> = {
       all: '全体',
       clan: 'クラン',
@@ -735,7 +736,21 @@ router.get('/', async (req, res) => {
     };
 
     const articles = rows.flatMap((row) => {
-      const article = boardRowToArticle(row);
+      const article = {
+        author_id: row.author_id,
+        authorid: row.author_id,
+        author_name: row.raw_author_name,
+        authorname: row.raw_authorname ?? row.author_name,
+        authorName: row.raw_author_name_camel ?? row.author_name,
+        displayName: row.raw_display_name,
+        userName: row.raw_user_name,
+        authorclanid: row.raw_authorclanid,
+        setting: { discord_server: row.raw_discord_server },
+        visibility: row.raw_visibility ?? row.visibility,
+        mode: row.mode,
+        postTitle: row.raw_title ?? row.post_title,
+        party: Array.isArray(row.raw_party) ? row.raw_party : row.party
+      };
       const visibilityRaw = String(article.visibility || '').toLowerCase().trim();
       const modeRaw = String(article.mode || '').toLowerCase().trim();
       const isVisibleToCurrentUser = canViewArticle(article, userSession);
@@ -744,19 +759,14 @@ router.get('/', async (req, res) => {
       }
 
       const partyMembers = resolveBoardDetailPartyMembers(article.party).slice().reverse();
-      const ubRows = resolveBoardDetailUbRows(article);
-      const isActiveOperation = (ubRow: BoardDetailUbRow) => ubRow.activeIcons.length > 0 || ubRow.autoActive;
-      const isRedOperation = (ubRow: BoardDetailUbRow) => ubRow.timing || (ubRow.isAddedRow && isActiveOperation(ubRow));
-      const redOperationCount = ubRows.filter(isRedOperation).length;
-      const operationCount = ubRows.filter((ubRow) => isRedOperation(ubRow) || isActiveOperation(ubRow)).length;
       return [{
-        id: String(article.uniqueId || article.legacyId || row.legacy_id || row.id),
+        id: String(row.legacy_id || row.id),
         title: typeof article.postTitle === 'string' && article.postTitle.trim().length > 0
           ? article.postTitle.trim()
           : (typeof article.mode === 'string' && article.mode.trim().length > 0 ? article.mode.trim() : '無題'),
         authorName: resolveArticleAuthorName(article) || '未設定',
-        operationCount,
-        redOperationCount,
+        operationCount: row.operation_count,
+        redOperationCount: row.red_operation_count,
         modeLabel: modeLabelByValue[modeRaw] || (typeof article.mode === 'string' ? article.mode : '-'),
         visibilityLabel: visibilityLabelByValue[visibilityRaw] || visibilityRaw || '-',
         partyMembers: partyMembers.slice(0, 5).map((member) => ({
