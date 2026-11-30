@@ -489,6 +489,67 @@ app.get('/clan-data', ensureDiscordServerLinked, async (req, res) => {
   }
 });
 
+app.get('/clan-data/member/:memberId', ensureDiscordServerLinked, async (req, res) => {
+  const config = getSupabaseConfig();
+  const userSession = req.session.user as any;
+  const googleUserId = typeof userSession?.googleUserId === 'string' ? userSession.googleUserId : '';
+
+  if (!config || !googleUserId) {
+    res.redirect('/settings');
+    return;
+  }
+
+  try {
+    const profile = await supabaseSelectUserProfileByGoogleUserId(config, googleUserId);
+    const discordServer = profile && isNonEmptyTrimmedString(profile.discordServer)
+      ? profile.discordServer.trim()
+      : getSessionDiscordServer(req);
+
+    if (!discordServer) {
+      res.redirect('/settings');
+      return;
+    }
+
+    const clanDataPage = await loadClanDataPagePayload(config, discordServer);
+    const memberId = String(req.params.memberId || '');
+    const member = clanDataPage?.members.find((candidate) => String(candidate.memberid) === memberId);
+    if (!clanDataPage || !member) {
+      res.status(404).render('clan-member', {
+        pageTitle: 'メンバー履歴',
+        currentPage: 'clan-data',
+        ...getAuthViewData(req),
+        clanMemberPageData: null,
+        errorMessage: '指定されたメンバーが見つかりません。'
+      });
+      return;
+    }
+
+    res.render('clan-member', {
+      pageTitle: `${member.name || 'Unknown'}の履歴`,
+      currentPage: 'clan-data',
+      ...getAuthViewData(req),
+      clanMemberPageData: {
+        clan: clanDataPage.clan,
+        member,
+        bossNames: clanDataPage.bossNames,
+        histories: clanDataPage.bossHistories.filter((history) => String(history.memberid) === memberId),
+        startDate: clanDataPage.startDate,
+        endDate: clanDataPage.endDate
+      },
+      errorMessage: ''
+    });
+  } catch (error) {
+    console.error('Failed to load clan member page:', error);
+    res.status(503).render('clan-member', {
+      pageTitle: 'メンバー履歴',
+      currentPage: 'clan-data',
+      ...getAuthViewData(req),
+      clanMemberPageData: null,
+      errorMessage: 'メンバー履歴の読み込みに失敗しました。'
+    });
+  }
+});
+
 app.get('/clan-plan', ensureDiscordServerLinked, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const config = getSupabaseConfig();

@@ -1,0 +1,85 @@
+<div class="page-content clan-page clan-workspace">
+  <% const data = clanMemberPageData; %>
+  <%- include('partials/clan-page-header', {
+    pageLabel: 'メンバー履歴',
+    clanName: data && data.clan && data.clan.name ? data.clan.name : '未登録',
+    description: data && data.member ? `${data.member.name || 'Unknown'}さんのクラバト5日分の凸履歴です。` : 'メンバー履歴'
+  }) %>
+
+  <% if (errorMessage) { %>
+    <div class="settings-firebase-error" role="alert"><%= errorMessage %></div>
+    <p><a href="/clan-data">メンバー一覧へ戻る</a></p>
+  <% } else if (data) { %>
+    <p><a href="/clan-data">メンバー一覧へ戻る</a></p>
+    <section class="clandata-section clan-member-history-detail">
+      <h3><%= data.member.name || 'Unknown' %></h3>
+      <%
+        const bossNames = Array.isArray(data.bossNames) ? data.bossNames : [];
+        const histories = Array.isArray(data.histories) ? data.histories : [];
+        const startDate = String(data.startDate || '');
+        const endDate = String(data.endDate || '');
+        const dates = [];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+          const start = new Date(`${startDate}T00:00:00`);
+          for (let index = 0; index < 5; index += 1) {
+            const date = new Date(start);
+            date.setDate(start.getDate() + index);
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            dates.push(`${year}-${month}-${day}`);
+          }
+        } else {
+          dates.push(...Array.from(new Set(histories.map((history) => String(history.day || '')).filter(Boolean))).sort());
+        }
+        const formatDate = (dateValue) => {
+          const date = new Date(`${dateValue}T00:00:00`);
+          return Number.isNaN(date.getTime()) ? dateValue : `${dateValue}（${['日', '月', '火', '水', '木', '金', '土'][date.getDay()]}）`;
+        };
+        const formatBossName = (bossNumber) => {
+          const bossIndex = Number(bossNumber) - 1;
+          return (typeof bossNames[bossIndex] === 'string' && bossNames[bossIndex].trim())
+            || `ボス${bossNumber}`;
+        };
+      %>
+      <p class="clan-member-history-period"><%= startDate %> ～ <%= endDate %></p>
+      <div class="clan-member-history-table-wrapper">
+        <table class="clan-member-history-table">
+          <thead>
+            <tr>
+              <th>日</th>
+              <th>凸数</th>
+              <th>ボス</th>
+              <th>ダメージ</th>
+              <th>状態</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% dates.forEach((date) => { %>
+              <% const dayHistories = histories.filter((history) => String(history.day || '') === date).sort((left, right) => Number(left.sortie) - Number(right.sortie) || Number(right.overtime) - Number(left.overtime)); %>
+              <% if (dayHistories.length === 0) { %>
+                <tr>
+                  <td><%= formatDate(date) %></td>
+                  <td colspan="4" class="clan-member-history-empty">凸履歴なし</td>
+                </tr>
+              <% } else { %>
+                <% dayHistories.forEach((history, historyIndex) => { %>
+                  <tr>
+                    <% if (historyIndex === 0) { %><td rowspan="<%= dayHistories.length %>"><%= formatDate(date) %></td><% } %>
+                    <td><%= Number(history.sortie) %>凸</td>
+                    <td><%= formatBossName(history.boss) %><% if (history.attacklap !== null && history.attacklap !== undefined) { %>（<%= Number(history.attacklap) %>周）<% } %></td>
+                    <td class="clan-member-history-damage"><%= history.damage === null || history.damage === undefined ? '-' : Number(history.damage).toLocaleString('ja-JP') %></td>
+                    <td>
+                      <%= history.defeat ? '討伐' : '未討伐' %>
+                      <% if (Number(history.overtime) > 0) { %>（持越 <%= Number(history.overtime) %>秒）<% } %>
+                    </td>
+                  </tr>
+                <% }); %>
+              <% } %>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  <% } %>
+</div>

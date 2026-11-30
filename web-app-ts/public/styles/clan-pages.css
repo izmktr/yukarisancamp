@@ -130,6 +130,16 @@
     text-align: left;
     font-weight: 600;
 }
+.clan-workspace .member-name-text { color: inherit; text-decoration: underline; text-decoration-color: #b7c8e8; text-underline-offset: 3px; }
+.clan-workspace .member-name-text:hover { color: var(--clan-accent); }
+.clan-workspace .clan-member-history-period { color: var(--clan-muted); }
+.clan-workspace .clan-member-history-table-wrapper { overflow-x: auto; }
+.clan-workspace .clan-member-history-table { width: 100%; min-width: 620px; border-collapse: collapse; }
+.clan-workspace .clan-member-history-table th,
+.clan-workspace .clan-member-history-table td { padding: 10px 8px; border-bottom: 1px solid var(--clan-border); text-align: left; vertical-align: top; }
+.clan-workspace .clan-member-history-table th { background: #f6f8fb; color: #3d4666; font-weight: 600; }
+.clan-workspace .clan-member-history-damage { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clan-workspace .clan-member-history-empty { color: var(--clan-muted); }
 .clan-workspace .clan-attack-history-table th,
 .clan-workspace .clan-attack-history-table td { padding: 8px 6px; }
 .clan-workspace .clan-history-sortie-column { width: 3.5rem; }

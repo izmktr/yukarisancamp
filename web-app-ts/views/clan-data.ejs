@@ -79,7 +79,7 @@
               <tr class="member-row <%= hideByDefault ? 'member-row-hidden-by-default' : '' %>" data-attack-count="<%= entry.attackCount %>" data-display-attack-count="<%= displayAttackCount %>" data-hidden-by-default="<%= hideByDefault ? '1' : '0' %>">
                 <td class="member-name-cell">
                   <div class="member-name-content">
-                    <span class="member-name-text"><%= member.name || 'Unknown' %></span>
+                    <a class="member-name-text" href="/clan-data/member/<%= encodeURIComponent(String(member.memberid || '')) %>"><%= member.name || 'Unknown' %></a>
                     <% if (member.role === 'leader' || member.role === 'officer') { %>
                       <span class="member-role-badge <%= member.role === 'leader' ? 'is-leader' : 'is-officer' %>"><%= roleLabel(member.role) %></span>
                     <% } %>
