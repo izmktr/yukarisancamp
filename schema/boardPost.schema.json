@@ -26,14 +26,18 @@
       "type": "integer",
       "minimum": 0
     },
+    "postKind": {
+      "description": "Timeline import or party-only post. Legacy posts are timelines.",
+      "enum": ["timeline", "party"]
+    },
     "battleTime": {
       "description": "Battle duration in mm:ss format.",
-      "type": "string",
+      "type": ["string", "null"],
       "pattern": "^[0-9]{1,2}:[0-9]{2}$"
     },
     "battleDate": {
       "description": "Battle date-time (display value).",
-      "type": "string"
+      "type": ["string", "null"]
     },
     "postTitle": {
       "description": "Post title.",
@@ -207,7 +211,7 @@
     },
     "battle_time_seconds": {
       "description": "Persisted battle time in seconds.",
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 0
     },
     "createdAt": {
@@ -229,5 +233,24 @@
     "battleDate",
     "party"
   ],
+  "if": { "required": ["postKind"], "properties": { "postKind": { "const": "party" } } },
+  "then": {
+    "properties": {
+      "battleTime": { "type": "null" },
+      "battleDate": { "type": "null" },
+      "battle_time_seconds": { "type": "null" },
+      "party": { "minItems": 5, "maxItems": 5, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+      "ubRows": { "maxItems": 0 },
+      "ubTimeline": { "maxItems": 0 },
+      "ubTimes": { "maxItems": 0 }
+    }
+  },
+  "else": {
+    "properties": {
+      "battleTime": { "type": "string" },
+      "battleDate": { "type": "string" },
+      "battle_time_seconds": { "type": "integer" }
+    }
+  },
   "additionalProperties": true
 }

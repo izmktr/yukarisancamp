@@ -104,8 +104,9 @@ Supabaseダッシュボードから取得します。
   - `bossname` text
   - `mode` text
   - `damage` bigint
-  - `battle_time_seconds` integer
-  - `battle_date` timestamptz
+  - `post_kind` text（`timeline` / `party`）
+  - `battle_time_seconds` integer（編成のみ記事は null）
+  - `battle_date` timestamptz（編成のみ記事は null）
   - `difficulty` smallint
   - `operation_count` integer null（操作行数）
   - `red_operation_count` integer null（赤い操作行数）
@@ -126,7 +127,13 @@ Supabaseダッシュボードから取得します。
 - 一覧表示は `board_posts` だけを見れば足りるようにして、詳細画面では `party` と `ub_rows` を展開する想定です。
 - 既存の `board` ルーティングは、移行後にファイルではなくこのテーブルを参照する形へ置き換えます。
 
-## 5. セキュリティ注意
+## 6. 編成登録
+
+新規環境は `document/supabase_createtable.sql` に含まれます。既存環境は新バージョンをデプロイする前に、Supabase SQL Editor で `document/clan_formations_migration.sql` を実行してください。既存の `board_posts` は `timeline` として保持されます。
+
+`clan_member_formations` はクラン・開催年月・メンバー・ボス単位で、掲示板からコピーした編成、ダメージ、任意のレンタルキャラを保存します。`source_board_id` は出典の記録で、掲示板テーブルへの外部キーではありません。元記事が削除されたり参照できなくなったりしても登録データは残り、元記事へのリンクは閲覧権限のある人にだけ表示されます。テーブルの読み書きはWebサーバー経由です。
+
+## 7. セキュリティ注意
 
 - `SUPABASE_SECRET_KEY` はサーバ専用です。ブラウザへ渡さないでください。
 - `.env.local` はコミットしないでください。

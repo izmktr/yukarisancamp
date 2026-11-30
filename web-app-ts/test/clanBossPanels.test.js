@@ -21,7 +21,7 @@ const helperSource = source.statements.filter(node => ts.isFunctionDeclaration(n
 const self = { memberid: '200', name: 'Self', attackboss: 0, isSelf: true };
 const baseData = {
   clan: { clanid: '100', name: 'Clan', bosslaps: [] },
-  members: [self], operableMembers: [self], attackHistories: [],
+  members: [self], currentMember: self, operableMembers: [self], attackHistories: [],
   bossNames: ['One', 'Two', 'Three', 'Four', 'Five'],
   bossHp: [1000, 2000, null, 4000, 5000], loadError: ''
 };
@@ -32,6 +32,7 @@ const render = overrides => ejs.renderFile(templatePath, {
 
 test('idle clan renders all three filters and five editable boss panels', async () => {
   const html = await render();
+  assert.match(html, /<a href="\/clan-formations" class="btn btn-primary">編成編集<\/a>/);
   assert.match(html, /data-panel-mode="all" aria-pressed="false">すべて<\/button>/);
   assert.match(html, /data-panel-mode="attacking" aria-pressed="false">\s*攻撃中 <span class="clan-active-panel-filter-count">0<\/span>/);
   assert.match(html, /data-panel-mode="self" aria-pressed="true">\s*自分 <span class="clan-active-panel-filter-count">0<\/span>/);
@@ -62,7 +63,8 @@ test('self and other attacks are distinguished for the panel filters', async () 
 });
 
 test('view-only clan users see all boss information but no HP edit buttons', async () => {
-  const html = await render({ members: [], operableMembers: [] });
+  const html = await render({ members: [], currentMember: null, operableMembers: [] });
+  assert.doesNotMatch(html, /編成編集/);
   assert.match(html, /data-panel-mode="self" aria-pressed="true"/);
   assert.equal((html.match(/<section class="clan-attack-active-panel /g) || []).length, 5);
   assert.doesNotMatch(html, /<button[^>]*clan-active-boss-hp-edit-button/);

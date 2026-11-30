@@ -1414,6 +1414,9 @@ function updateTime() {
 // ナビゲーションのアクティブ状態管理
 function setActiveTab() {
     const currentPath = window.location.pathname;
+    // The server selects the clan or member tab for formation pages.
+    if (/^\/clan-formations\/?$/.test(currentPath)) return;
+
     const navLinks = document.querySelectorAll('.tab-content a');
 
     navLinks.forEach((link) => {

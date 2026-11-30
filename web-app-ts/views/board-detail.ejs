@@ -9,7 +9,8 @@
             };
             const visibilityValue = visibilityLabelByValue[visibilityRaw] || visibilityRaw;
             const bossValue = article.bossname || '';
-            const damageValue = article.damage || '';
+            const damageValue = article.damage ?? '';
+            const isPartyPost = article.postKind === 'party';
             const battleStartRow = Array.isArray(ubRows)
                 ? ubRows.find((row) => row && row.ubText === 'バトル開始' && typeof row.time === 'string')
                 : null;
@@ -28,14 +29,19 @@
             <h2><%= article.postTitle || '記事詳細' %></h2>
             <div class="board-article-actions">
                 <button id="board-help-toggle" type="button" class="btn board-help-toggle-btn" aria-controls="board-help-panel" aria-expanded="false">使い方</button>
-                <a href="/board/<%= id %>/diff" class="btn btn-secondary board-diff-btn">差分</a>
+                <% if (!isPartyPost) { %><a href="/board/<%= id %>/diff" class="btn btn-secondary board-diff-btn">差分</a><% } %>
                 <% if (canEdit) { %>
                     <a href="/board/<%= id %>/edit" class="btn btn-primary">編集</a>
                 <% } %>
-                <% if (canEdit || (ubRows && ubRows.length > 0)) { %>
+                <% if (canAddFormation || canEdit || (ubRows && ubRows.length > 0)) { %>
                 <div class="board-article-menu">
                     <button type="button" id="board-article-menu-button" class="btn board-article-menu-button" aria-haspopup="menu" aria-expanded="false" aria-controls="board-article-menu-list" aria-label="その他の操作">⋯</button>
                     <div id="board-article-menu-list" class="board-article-menu-list" role="menu" hidden>
+                        <% if (canAddFormation) { %>
+                            <button type="button" class="board-article-menu-item" role="menuitem" id="board-add-formation"
+                                data-source-id="<%= id %>" data-yearmonth="<%= article.yearmonth %>"
+                                data-private="<%= visibilityRaw === 'self' %>">自分の編成に追加</button>
+                        <% } %>
                         <% if (ubRows && ubRows.length > 0) { %>
                             <button type="button" id="board-export-open-button" class="board-article-menu-item" role="menuitem">エクスポート</button>
                         <% } %>
@@ -49,9 +55,13 @@
                 <% } %>
             </div>
         </div>
+        <% if (canAddFormation || formationAvailabilityError) { %>
+            <p id="board-formation-status" role="status"><%= formationAvailabilityError %></p>
+        <% } %>
         <section id="board-help-panel" class="board-help-panel" hidden>
             <h3>記事詳細の使い方</h3>
             <ul>
+                <% if (!isPartyPost) { %>
                 <li>ユニオンバースト発動時間は「表」「テキスト」のタブで表示形式を切り替えできます。テキストは表示切り替えと残り時間を反映し、「コピー」でクリップボードにコピーできます。「ON/OFF表示」「切替を大文字」はエクスポートのオプションと連動します。</li>
                 <li>表示切り替えは「すべて」「操作」「操作+1つ前」から選べます。操作行だけ確認したい場合は「操作」、行動の流れも見たい場合は「操作+1つ前」が便利です。非表示になった行は「⋯ 3行」のように行数で表示され、押すとその間の行を表示できます。</li>
                 <li>ユニオンバースト発動時間の表は、行をクリックすると水色の枠で選択できます。Spaceキーで次の操作行、Shift+Spaceキーで前の操作行、HomeキーまたはRキーで「バトル開始」の行に移動し、選択した行が画面中央に来るようにスクロールします。</li>
@@ -61,6 +71,12 @@
                 <li>タイトル右の「⋯」から「エクスポート」「削除」を選べます。</li>
                 <li>「エクスポート」では現在の表示内容をテキスト化できます。</li>
                 <li>「差分」では別のTLとの差分確認ができます。どこでずれているかを調べる事ができます。</li>
+                <% } else { %>
+                <li>この記事にバトルTLはありません。</li>
+                <% } %>
+                <% if (canAddFormation) { %>
+                <li>「⋯」の「自分の編成に追加」から編成とダメージを登録できます。登録した編成はクラン内で共有され、元記事の公開範囲は変わりません。</li>
+                <% } %>
                 <li>「カスタム」で編成キャラの表示名変更と所持チェックができます。ログインしていれば、内容を保存します。</li>
                 <li>自身の投稿であれば「編集」「削除」が使えます。削除は取り消せないため、実行前に内容を確認してください。</li>
             </ul>
@@ -68,6 +84,7 @@
     <div class="board-detail">
         <section class="post-info-editor" aria-label="情報">
             <h3>情報</h3>
+            <p>掲示板ID：<code><%= id %></code><% if (isPartyPost) { %>（編成のみ）<% } %></p>
 
             <div class="post-info-row post-info-row-static post-info-row-inline">
                 <div class="post-info-inline-group">
@@ -1805,6 +1822,35 @@
             exportOpenButton.addEventListener('click', () => {
                 setArticleMenuOpen(false);
                 openExportModal();
+            });
+        }
+
+        const addFormation = document.getElementById('board-add-formation');
+        const formationStatus = document.getElementById('board-formation-status');
+        if (addFormation && formationStatus) {
+            addFormation.addEventListener('click', async () => {
+                if (addFormation.dataset.private === 'true'
+                    && !window.confirm('編成とダメージをクラン内に共有します。元記事の公開範囲は変わりません。追加しますか？')) return;
+                addFormation.disabled = true;
+                setArticleMenuOpen(false);
+                articleMenuButton?.focus();
+                formationStatus.textContent = '編成を追加しています…';
+                try {
+                    const response = await fetch('/clan-formations/add-from-board', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ sourceId: addFormation.dataset.sourceId, yearmonth: addFormation.dataset.yearmonth })
+                    });
+                    if (response.status === 204) {
+                        window.location.assign('/clan-formations');
+                        return;
+                    }
+                    const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
+                    throw new Error(data?.error || '編成を追加できませんでした。');
+                } catch (error) {
+                    formationStatus.textContent = error instanceof Error ? error.message : '編成を追加できませんでした。';
+                    addFormation.disabled = false;
+                }
             });
         }
 

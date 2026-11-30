@@ -1,0 +1,38 @@
+<div class="page-content">
+    <p><a class="btn" href="/board/<%= encodeURIComponent(id) %>">記事へ戻る</a></p>
+    <h2><%= pageTitle %></h2>
+    <% if (error) { %><p role="alert"><%= error %></p><% } %>
+    <form method="post" class="post-info-editor" action="/board/<%= encodeURIComponent(id) %>/edit-party">
+        <input type="hidden" name="yearmonth" value="<%= values.yearmonth %>" />
+        <div class="post-info-row">
+            <label for="party-post-title">タイトル</label>
+            <input id="party-post-title" class="post-info-input" name="title" value="<%= values.title %>" required />
+        </div>
+        <div class="post-info-row">
+            <label for="party-post-damage">ダメージ</label>
+            <input id="party-post-damage" class="post-info-input" name="damage" value="<%= values.damage %>" inputmode="numeric" required />
+        </div>
+        <div class="post-info-row">
+            <label for="party-post-mode">種別</label>
+            <select id="party-post-mode" name="mode">
+                <% for (const [value, label] of [['full', 'フル'], ['agro', '持ち越し'], ['rank2', '2段階目'], ['rank3', '3段階目']]) { %>
+                    <option value="<%= value %>" <%= values.mode === value ? 'selected' : '' %>><%= label %></option>
+                <% } %>
+            </select>
+        </div>
+        <div class="post-info-row">
+            <label for="party-post-visibility">公開範囲</label>
+            <select id="party-post-visibility" name="visibility">
+                <% for (const [value, label] of [['self', '自分'], ['clan', 'クラン'], ['all', '全体']]) { %>
+                    <option value="<%= value %>" <%= values.visibility === value ? 'selected' : '' %> <%= value === 'clan' && !canSelectClanVisibility ? 'disabled' : '' %>><%= label %></option>
+                <% } %>
+            </select>
+        </div>
+        <div class="post-info-row">
+            <label for="party-post-comment">コメント</label>
+            <textarea id="party-post-comment" class="post-info-textarea" name="comment" rows="3"><%= values.comment %></textarea>
+        </div>
+        <p>編成（変更不可）：<%= party.join('、') %></p>
+        <p><button class="btn btn-primary" type="submit">保存</button></p>
+    </form>
+</div>

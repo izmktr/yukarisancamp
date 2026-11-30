@@ -86,6 +86,9 @@ router.post('/post', async (req: Request, res: Response) => {
     if (existingRow && !canEditArticle(existingRow, sessionUser)) {
       return res.status(403).json({ error: '投稿者のみ編集可能です' });
     }
+    if (existingRow?.post_kind === 'party') {
+      return res.status(409).json({ error: '編成記事は編成記事の編集画面から保存してください' });
+    }
 
     const savedRow = await upsertBoardPost({
       legacyId,
@@ -105,7 +108,7 @@ router.post('/post', async (req: Request, res: Response) => {
         visibility: 'self',
         difficulty: 3,
         postComment: '',
-        party: parsed.party,
+        party: existingRow ? boardRowToArticle(existingRow).party : parsed.party,
         ubTimes: parsed.ubTimes
       }, sessionUser.discordServer),
       battleTimeSeconds: normalizeBattleTimeSeconds(parsed.battleTime),
@@ -145,6 +148,9 @@ router.post('/:id/edit', async (req: Request, res: Response) => {
     if (!canEditArticle(existingRow, sessionUser)) {
       return res.status(403).json({ error: '投稿者のみ編集可能です' });
     }
+    if (existingRow.post_kind === 'party') {
+      return res.status(409).json({ error: '編成記事は編成記事の編集画面から保存してください' });
+    }
     const article = articleBody as Record<string, unknown>;
     const visibility = typeof article.visibility === 'string' ? article.visibility.trim().toLowerCase() : existingRow.visibility;
     article.visibility = visibility === 'all' || (visibility === 'clan' && sessionUser.discordServer) ? visibility : 'self';
@@ -154,6 +160,7 @@ router.post('/:id/edit', async (req: Request, res: Response) => {
       yearmonth,
       article: applyAuthorDiscordServer({
         ...article,
+        party: boardRowToArticle(existingRow).party,
         uniqueId: legacyId,
         yearmonth,
         authorid: sessionUser.googleUserId,

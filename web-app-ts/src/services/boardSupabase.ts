@@ -15,8 +15,9 @@ export type BoardSupabaseRow = {
   bossname: string;
   mode: string;
   damage: number;
-  battle_time_seconds: number;
-  battle_date: string;
+  battle_time_seconds: number | null;
+  battle_date: string | null;
+  post_kind: 'timeline' | 'party';
   difficulty: number;
   operation_count: number | null;
   red_operation_count: number | null;
@@ -31,7 +32,7 @@ export type BoardSupabaseRow = {
 
 export type BoardListRow = Pick<BoardSupabaseRow,
   'id' | 'legacy_id' | 'author_id' | 'author_name' | 'post_title' | 'mode' | 'visibility' |
-  'party' | 'operation_count' | 'red_operation_count'> & {
+  'party' | 'operation_count' | 'red_operation_count' | 'post_kind'> & {
   raw_visibility: string | null;
   raw_authorclanid: string | null;
   raw_discord_server: string | null;
@@ -63,11 +64,12 @@ export type BoardUpsertInput = {
   legacyId: string;
   yearmonth: string;
   article: BoardArticleLike;
-  battleTimeSeconds: number;
-  battleDateIso: string;
   authorId: string;
   authorName: string;
-};
+} & (
+  { postKind?: 'timeline'; battleTimeSeconds: number; battleDateIso: string }
+  | { postKind: 'party'; battleTimeSeconds: null; battleDateIso: null }
+);
 
 function getSupabaseConfig(): SupabaseConfig | null {
   const url = process.env.SUPABASE_URL;
@@ -249,6 +251,16 @@ export async function getCurrentClanBattleYearMonth(): Promise<string> {
   return normalized;
 }
 
+export async function getBoardBattleSettings(): Promise<{ yearmonth: string; bossname: string[] }> {
+  const [settings] = await supabaseRequest<Array<{ yearmonth: string; bossname: string[] }>>(
+    'setting_clanbattle?select=yearmonth,bossname&id=eq.0&limit=1', { method: 'GET' }
+  );
+  if (!settings || !normalizeYearMonth(settings.yearmonth) || !Array.isArray(settings.bossname) || settings.bossname.length !== 5) {
+    throw new Error('Current clan battle settings are not configured');
+  }
+  return settings;
+}
+
 export async function listCurrentMonthBoardPosts(): Promise<BoardSupabaseRow[]> {
   const yearmonth = await getCurrentClanBattleYearMonth();
   return await supabaseRequest<BoardSupabaseRow[]>(`board_posts?select=*&yearmonth=eq.${encodeURIComponent(yearmonth)}&order=created_at.desc`, {
@@ -260,7 +272,7 @@ export async function listCurrentMonthBoardSummaries(): Promise<BoardListRow[]> 
   const yearmonth = await getCurrentClanBattleYearMonth();
   const select = [
     'id', 'legacy_id', 'author_id', 'author_name', 'post_title', 'mode', 'visibility',
-    'party', 'operation_count', 'red_operation_count',
+    'party', 'operation_count', 'red_operation_count', 'post_kind',
     'raw_visibility:raw_article->>visibility', 'raw_authorclanid:raw_article->>authorclanid',
     'raw_discord_server:raw_article->setting->>discord_server',
     'raw_author_name:raw_article->>author_name', 'raw_authorname:raw_article->>authorname',
@@ -274,12 +286,29 @@ export async function listCurrentMonthBoardSummaries(): Promise<BoardListRow[]> 
 }
 
 export async function getCurrentMonthBoardPostByLegacyId(legacyId: string): Promise<BoardSupabaseRow | null> {
-  const yearmonth = await getCurrentClanBattleYearMonth();
+  return getBoardPostByLegacyIdForMonth(legacyId, await getCurrentClanBattleYearMonth());
+}
+
+export async function getBoardPostByLegacyIdForMonth(legacyId: string, yearmonth: string): Promise<BoardSupabaseRow | null> {
   const rows = await supabaseRequest<BoardSupabaseRow[]>(`board_posts?select=*&legacy_id=eq.${encodeURIComponent(legacyId)}&yearmonth=eq.${encodeURIComponent(yearmonth)}&limit=1`, {
     method: 'GET'
   });
 
   return rows[0] || null;
+}
+
+type BoardSourceRow = Pick<BoardListRow, 'legacy_id' | 'author_id' | 'visibility' |
+  'raw_visibility' | 'raw_authorclanid' | 'raw_discord_server'>;
+
+export async function listBoardSourceAccessForMonth(ids: string[], yearmonth: string): Promise<BoardSourceRow[]> {
+  if (!ids.length) return [];
+  const query = new URLSearchParams({
+    select: 'legacy_id,author_id,visibility,raw_visibility:raw_article->>visibility,raw_authorclanid:raw_article->>authorclanid,raw_discord_server:raw_article->setting->>discord_server',
+    yearmonth: `eq.${yearmonth}`,
+    legacy_id: `in.(${ids.map(id => `"${id.replace(/["\\]/g, '\\$&')}"`).join(',')})`,
+    limit: String(ids.length)
+  });
+  return supabaseRequest<BoardSourceRow[]>(`board_posts?${query}`, { method: 'GET' });
 }
 
 export async function getAnyBoardPostByLegacyId(legacyId: string): Promise<BoardSupabaseRow | null> {
@@ -296,7 +325,8 @@ export async function upsertBoardPost(input: BoardUpsertInput): Promise<BoardSup
     throw new Error('Supabase is not configured');
   }
 
-  const counts = countBoardOperations(input.article);
+  const isParty = input.postKind === 'party';
+  const counts = isParty ? null : countBoardOperations(input.article);
   const response = await fetch(`${getSupabaseTableEndpoint(config, 'board_posts')}?on_conflict=legacy_id`, {
     method: 'POST',
     headers: {
@@ -313,6 +343,7 @@ export async function upsertBoardPost(input: BoardUpsertInput): Promise<BoardSup
       post_title: normalizeStringValue(input.article.postTitle),
       bossname: normalizeStringValue(input.article.bossname),
       mode: normalizeStringValue(input.article.mode),
+      post_kind: input.postKind ?? 'timeline',
       damage: parseDamageValue(input.article.damage),
       battle_time_seconds: input.battleTimeSeconds,
       battle_date: input.battleDateIso,
@@ -322,7 +353,7 @@ export async function upsertBoardPost(input: BoardUpsertInput): Promise<BoardSup
       visibility: normalizeVisibilityValue(input.article.visibility),
       post_comment: normalizeStringValue(input.article.postComment) || normalizeStringValue(input.article.postcomment),
       party: Array.isArray(input.article.party) ? input.article.party : [],
-      ub_rows: Array.isArray(input.article.ubRows) ? input.article.ubRows : Array.isArray(input.article.ubTimeline) ? input.article.ubTimeline : [],
+      ub_rows: isParty ? [] : Array.isArray(input.article.ubRows) ? input.article.ubRows : Array.isArray(input.article.ubTimeline) ? input.article.ubTimeline : [],
       raw_article: input.article
     })
   });
@@ -371,20 +402,23 @@ export function boardRowToArticle(row: BoardSupabaseRow): BoardArticleLike {
     ? row.raw_article as BoardArticleLike
     : {};
 
-  const battleTime = typeof rawArticle.battleTime === 'string' && rawArticle.battleTime.trim().length > 0
+  const postKind = row.post_kind === 'party' ? 'party' : 'timeline';
+  const timeSeconds = row.battle_time_seconds ?? 0;
+  const battleTime = postKind === 'party' ? null : typeof rawArticle.battleTime === 'string' && rawArticle.battleTime.trim().length > 0
     ? rawArticle.battleTime
-    : `${Math.floor(row.battle_time_seconds / 60)}:${String(row.battle_time_seconds % 60).padStart(2, '0')}`;
+    : `${Math.floor(timeSeconds / 60)}:${String(timeSeconds % 60).padStart(2, '0')}`;
 
   return {
     ...rawArticle,
     uniqueId: row.legacy_id || row.id,
     legacyId: row.legacy_id || row.id,
+    postKind,
     yearmonth: row.yearmonth,
     bossname: row.bossname,
     mode: row.mode,
     damage: row.damage,
     battleTime,
-    battleDate: typeof rawArticle.battleDate === 'string' && rawArticle.battleDate.trim().length > 0
+    battleDate: postKind === 'party' ? null : typeof rawArticle.battleDate === 'string' && rawArticle.battleDate.trim().length > 0
       ? rawArticle.battleDate
       : row.battle_date,
     author_id: row.author_id,
@@ -396,8 +430,8 @@ export function boardRowToArticle(row: BoardSupabaseRow): BoardArticleLike {
     visibility: typeof rawArticle.visibility === 'string' ? rawArticle.visibility : row.visibility,
     difficulty: typeof rawArticle.difficulty === 'number' ? rawArticle.difficulty : row.difficulty,
     party: Array.isArray(rawArticle.party) ? rawArticle.party : row.party,
-    ubRows: Array.isArray(rawArticle.ubRows) ? rawArticle.ubRows : row.ub_rows,
-    ubTimeline: Array.isArray(rawArticle.ubTimeline) ? rawArticle.ubTimeline : row.ub_rows,
+    ubRows: postKind === 'party' ? [] : Array.isArray(rawArticle.ubRows) ? rawArticle.ubRows : row.ub_rows,
+    ubTimeline: postKind === 'party' ? [] : Array.isArray(rawArticle.ubTimeline) ? rawArticle.ubTimeline : row.ub_rows,
     battle_time_seconds: row.battle_time_seconds,
     createdAt: row.created_at,
     updatedAt: row.updated_at

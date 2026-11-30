@@ -11,6 +11,7 @@
     <p><a href="/clan-data">メンバー一覧へ戻る</a></p>
   <% } else if (data) { %>
     <p><a href="/clan-data">メンバー一覧へ戻る</a></p>
+    <p><a href="/clan-formations?member=<%= encodeURIComponent(data.member.memberid) %>&amp;view=1" class="btn btn-primary">編成を見る</a></p>
     <section class="clandata-section clan-member-history-detail">
       <h3><%= data.member.name || 'Unknown' %></h3>
       <%

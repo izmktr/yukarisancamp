@@ -1,0 +1,66 @@
+<div class="page-content clan-page clan-workspace clan-formations">
+  <%- include('partials/clan-page-header', {
+    pageLabel: pageTitle,
+    clanName: data ? data.clanName : pageTitle,
+    description: data && memberView ? `${data.memberName}さんの登録済みの編成です。` : 'ボス別の編成・ダメージ・レンタルを確認できます。'
+  }) %>
+  <% if (memberView) { %>
+    <p><a href="<%= data ? '/clan-data/member/' + encodeURIComponent(data.memberId) : '/clan-data' %>"><%= data ? 'メンバー個別ページへ戻る' : 'メンバー一覧へ戻る' %></a></p>
+  <% } else { %>
+    <p><a href="/clan">クランへ戻る</a></p>
+  <% } %>
+  <% if (error) { %>
+    <p role="alert"><%= error %></p>
+    <a href="">編成画面を開き直す</a>
+  <% } else { %>
+    <p>開催：<%= data.yearmonth.slice(0, 4) %>年<%= Number(data.yearmonth.slice(4)) %>月</p>
+    <% if (!memberView) { %>
+      <form method="get" action="/clan-formations" class="formation-member-filter">
+        <label for="formation-member">対象メンバー</label>
+        <select id="formation-member" name="member">
+          <% data.members.forEach(member => { %>
+            <option value="<%= member.id %>" <%= member.id === data.memberId ? 'selected' : '' %>><%= member.name %></option>
+          <% }); %>
+        </select>
+        <button class="btn" type="submit">表示</button>
+      </form>
+      <% if (data.editable) { %>
+        <p>新規登録は、<a href="/board">掲示板</a>の「フル」の記事を開き、「⋯」から「自分の編成に追加」を選んでください。</p>
+      <% } else { %>
+        <p>このメンバーの編成は閲覧のみできます。</p>
+      <% } %>
+    <% } %>
+    <% const columnCount = data.editable ? 5 : 4; %>
+    <p id="formation-source-error" role="status"><%= data.sourceError %></p>
+    <noscript><p>編成を表示・編集するにはJavaScriptを有効にしてください。</p></noscript>
+    <table class="formation-table" role="table" aria-label="ボス別の登録編成">
+      <thead role="rowgroup">
+        <tr role="row"><th scope="col">ボス</th><th scope="col">コピー元</th><th scope="col">編成</th><th scope="col">ダメージ</th><% if (data.editable) { %><th scope="col">操作</th><% } %></tr>
+      </thead>
+      <% data.bosses.forEach(boss => { %>
+        <tbody role="rowgroup" data-formation-boss="<%= boss.index %>">
+          <tr class="formation-boss-heading" role="row">
+            <th scope="rowgroup" colspan="<%= columnCount %>">
+              <span class="formation-boss-label">
+                <% if (boss.imageUrl) { %><img src="<%= boss.imageUrl %>" alt="" width="32" height="32" /><% } %>
+                <%= boss.index %>ボス<%= boss.name ? '：' + boss.name : '' %>
+              </span>
+            </th>
+          </tr>
+          <tr data-formation-empty><td colspan="<%= columnCount %>">未登録</td></tr>
+        </tbody>
+      <% }); %>
+    </table>
+    <textarea id="formation-data" hidden><%= JSON.stringify(data) %></textarea>
+    <template id="formation-row-template">
+      <tr class="formation-row" role="row">
+        <td class="formation-indent"></td>
+        <td data-label="コピー元" data-source></td>
+        <td data-label="編成"><div class="formation-party" data-party></div></td>
+        <td data-label="ダメージ" data-damage></td>
+        <% if (data.editable) { %><td data-label="操作"><div class="formation-actions" data-actions></div><div class="formation-row-error" data-error role="status"></div></td><% } %>
+      </tr>
+    </template>
+    <script defer src="/scripts/clan-formations.js"></script>
+  <% } %>
+</div>

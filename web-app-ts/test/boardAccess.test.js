@@ -6,6 +6,7 @@ const ejs = require('ejs');
 const { canViewArticle } = require('../src/utils/boardAccess');
 const { countBoardOperations } = require('../src/utils/boardOperationCount');
 const service = require('../src/services/boardSupabase');
+const characters = require('../src/services/characterSupabase');
 const router = require('../src/api/board').default;
 const originalError = console.error;
 console.error = () => {};
@@ -31,6 +32,7 @@ async function request(target, method, path, user, body = {}, params = { id: 'po
     status(code) { result.statusCode = code; return this; },
     json(body) { result.body = body; return this; },
     send(body) { result.body = body; return this; },
+    redirect(url) { result.statusCode = 302; result.location = url; return this; },
     render(view, data) { result.body = data; return this; }
   };
   await layer.route.stack[0].handle({ session: { user }, body, params }, res);
@@ -148,6 +150,46 @@ test('new board article parsing does not set difficulty', async () => {
   const result = await request(pageRouter,'post','/edit',owner,{timelog:'クランモード 3段階目 ボス\n100ダメージ'});
 
   assert.equal(Object.hasOwn(result.body.article,'difficulty'), false);
+});
+
+test('only logged-in viewers of eligible full articles get the add-to-formations action', async t => {
+  t.mock.method(characters, 'resolveCharacterImageUrl', () => null);
+  const battle = { yearmonth: '202609', bossname: ['Boss1', '', '', '', ''] };
+  t.mock.method(service, 'getBoardBattleSettings', async () => battle);
+  const eligible = { ...row('all'), bossname: 'Boss1', mode: 'full', damage: 3500, party: ['A', 'B', 'C', 'D', 'E'] };
+  const source = t.mock.method(service, 'getCurrentMonthBoardPostByLegacyId', async () => eligible);
+  const getDetails = user => request(pageRouter, 'get', '/:id', user);
+  const detail = await getDetails(outsider);
+  const html = await ejs.renderFile(path.join(__dirname, '../views/board-detail.ejs'), detail.body);
+  assert.match(html, /id="board-add-formation"[\s\S]*?>自分の編成に追加<\/button>/);
+  assert.equal((await getDetails(undefined)).body.canAddFormation, false);
+  for (const override of [{ bossname: 'Other' }, { mode: 'agro' }, { party: ['A'] }]) {
+    source.mock.mockImplementation(async () => ({ ...eligible, ...override }));
+    assert.equal((await getDetails(owner)).body.canAddFormation, false);
+  }
+});
+
+test('board creation is TL-only while existing party-only articles remain readable and editable', async t => {
+  const names = ['A', 'B', 'C', 'D', 'E'];
+  t.mock.method(characters, 'resolveCharacterImageUrl', () => null);
+  const saves = t.mock.method(service, 'upsertBoardPost', async input => ({ legacy_id: input.legacyId }));
+  const create = await request(pageRouter, 'get', '/post', owner);
+  const html = await ejs.renderFile(path.join(__dirname, '../views/board-post.ejs'), create.body);
+  assert.match(html, /id="board-post-form"/);
+  assert.doesNotMatch(html, /\/board\/post\/party/);
+  assert.equal(pageRouter.stack.some(layer => layer.route?.path === '/post/party'), false);
+
+  const partyRow = { ...row('clan'), post_kind: 'party', mode: 'full', bossname: 'Boss1', party: names,
+    battle_time_seconds: null, battle_date: null };
+  t.mock.method(service, 'getCurrentMonthBoardPostByLegacyId', async () => partyRow);
+  const body = { yearmonth: '202609', title: 'Revised', damage: '3,500', mode: 'full', visibility: 'clan', party: [] };
+  const detail = await request(pageRouter, 'get', '/:id', peer);
+  assert.equal(detail.statusCode, 200);
+  assert.deepEqual([detail.body.article.battleDate, detail.body.article.battleTime, detail.body.ubRows], [null, null, []]);
+  assert.equal((await request(pageRouter, 'get', '/:id/diff', owner)).statusCode, 404);
+  assert.equal((await request(pageRouter, 'post', '/:id/edit-party', peer, body)).statusCode, 403);
+  assert.equal((await request(pageRouter, 'post', '/:id/edit-party', owner, body)).statusCode, 302);
+  assert.deepEqual(saves.mock.calls[0].arguments[0].article.party, names);
 });
 
 test('board saves persist counts and summary requests omit full article and timeline', async t => {

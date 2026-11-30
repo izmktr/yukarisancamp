@@ -1,9 +1,12 @@
 import { canEditArticle, canViewArticle } from '../utils/boardAccess';
-import { Router } from 'express';
-import { normalizeCharacterName, resolveCharacterImageUrl } from '../services/characterSupabase';
+import { Request, Response, Router } from 'express';
+import { resolveCharacterImageUrl } from '../services/characterSupabase';
+import { BoardDetailPartyMember, isFiveCharacterParty, isTimelinePartyMember, normalizeBossNameForCompare, parseFormationDamage, resolveBoardDetailPartyMembers, resolveFormationBossIndex, TimelinePartyMember } from '../utils/boardParty';
 import {
+  BoardSupabaseRow,
   boardRowToArticle,
   deleteBoardPostByLegacyId,
+  getBoardBattleSettings,
   getCurrentClanBattleYearMonth,
   getAnyBoardPostByLegacyId,
   getCurrentMonthBoardPostByLegacyId,
@@ -34,23 +37,6 @@ type ParsedArticle = {
   authorName?: string;
   party: string[];
   ubTimes: string[];
-};
-
-type TimelinePartyMember = {
-  name: string;
-  star: number;
-  level: number;
-  rank: number;
-  connectRank?: number;
-};
-
-type BoardDetailPartyMember = {
-  name: string;
-  star: number | null;
-  level: number | null;
-  rank: number | null;
-  connectRank: number | null;
-  imagePath: string | null;
 };
 
 type BoardDetailUbRow = {
@@ -119,19 +105,6 @@ type TimelineInfo = {
   party: TimelinePartyMember[];
   ubTimeline: TimelineUbEvent[];
 };
-
-function isTimelinePartyMember(value: unknown): value is TimelinePartyMember {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  const member = value as TimelinePartyMember;
-  return typeof member.name === 'string'
-    && Number.isInteger(member.star)
-    && Number.isInteger(member.level)
-    && Number.isInteger(member.rank)
-    && (typeof member.connectRank === 'undefined' || Number.isInteger(member.connectRank));
-}
 
 function isTimelineUbEvent(value: unknown): value is TimelineUbEvent {
   if (!value || typeof value !== 'object') {
@@ -206,55 +179,6 @@ function normalizeCharacterLookupKey(name: string): string {
 
 function resolveCharacterImagePath(name: string): string | null {
   return resolveCharacterImageUrl(name);
-}
-
-function parseLegacyPartyMember(value: string): BoardDetailPartyMember {
-  const match = value.match(/^(.*?)\s+★(\d+)\s+Lv(\d+)\s+RANK(\d+)(?:\s+コネクトRANK(\d+))?$/i);
-  if (!match) {
-    return {
-      name: value,
-      star: null,
-      level: null,
-      rank: null,
-      connectRank: null,
-      imagePath: resolveCharacterImagePath(value)
-    };
-  }
-
-  const name = match[1].trim();
-  return {
-    name: normalizeCharacterName(name),
-    star: Number(match[2]),
-    level: Number(match[3]),
-    rank: Number(match[4]),
-    connectRank: match[5] ? Number(match[5]) : null,
-    imagePath: resolveCharacterImagePath(name)
-  };
-}
-
-function resolveBoardDetailPartyMembers(party: unknown): BoardDetailPartyMember[] {
-  if (!Array.isArray(party)) {
-    return [];
-  }
-
-  return party.flatMap((member) => {
-    if (isTimelinePartyMember(member)) {
-      return [{
-        name: normalizeCharacterName(member.name),
-        star: member.star,
-        level: member.level,
-        rank: member.rank,
-        connectRank: member.connectRank ?? null,
-        imagePath: resolveCharacterImagePath(member.name)
-      }];
-    }
-
-    if (typeof member === 'string' && member.trim().length > 0) {
-      return [parseLegacyPartyMember(member.trim())];
-    }
-
-    return [];
-  });
 }
 
 export async function countCurrentMonthBoardCharacterNames(): Promise<Map<string, number>> {
@@ -348,12 +272,6 @@ function resolveBoardDetailUbRows(article: any): BoardDetailUbRow[] {
   }
 
   return rows;
-}
-
-function normalizeBossNameForCompare(value: unknown): string {
-  return typeof value === 'string'
-    ? value.replace(/[\s\u3000]/g, '').trim().toLowerCase()
-    : '';
 }
 
 function buildPartySignature(party: unknown): string {
@@ -586,7 +504,7 @@ async function resolveBoardDiffCandidates(currentArticle: any, currentLegacyId: 
 
   return rows.flatMap((row) => {
     const legacyId = String(row.legacy_id || row.id || '');
-    if (!legacyId || legacyId === currentLegacyId) {
+    if (!legacyId || legacyId === currentLegacyId || row.post_kind === 'party') {
       return [];
     }
 
@@ -767,7 +685,7 @@ router.get('/', async (req, res) => {
         authorName: resolveArticleAuthorName(article) || '未設定',
         operationCount: row.operation_count,
         redOperationCount: row.red_operation_count,
-        modeLabel: modeLabelByValue[modeRaw] || (typeof article.mode === 'string' ? article.mode : '-'),
+        modeLabel: row.post_kind === 'party' ? '編成のみ' : modeLabelByValue[modeRaw] || (typeof article.mode === 'string' ? article.mode : '-'),
         visibilityLabel: visibilityLabelByValue[visibilityRaw] || visibilityRaw || '-',
         partyMembers: partyMembers.slice(0, 5).map((member) => ({
           name: member.name,
@@ -798,12 +716,82 @@ router.get('/post', (req, res) => {
   });
 });
 
+function partyFormValues(body: Record<string, unknown> | undefined) {
+  const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+  return {
+    yearmonth: text(body?.yearmonth),
+    title: text(body?.title),
+    damage: text(body?.damage),
+    mode: text(body?.mode),
+    visibility: text(body?.visibility) || 'self',
+    comment: text(body?.comment)
+  };
+}
+
+function renderPartyForm(
+  req: Request, res: Response, values: ReturnType<typeof partyFormValues>, id: string, party: string[], error = ''
+) {
+  return res.render('board-party-post', {
+    ...getAuthViewData(req),
+    pageTitle: '編成記事を編集',
+    currentPage: 'board', values, party, id, error
+  });
+}
+
+router.post('/:id/edit-party', async (req, res) => {
+  const user = req.session.user;
+  if (!user?.googleUserId) return res.status(403).send('Googleでログイン後に保存できます');
+  const values = partyFormValues(req.body);
+  const id = req.params.id;
+  try {
+    const existing = await getCurrentMonthBoardPostByLegacyId(id);
+    if (!existing || existing.post_kind !== 'party') return res.status(404).send('編成記事がありません');
+    const original = boardRowToArticle(existing);
+    if (!ensureArticleEditableByUser(original, req, res)) return;
+
+    const damage = parseFormationDamage(values.damage);
+    const renderError = (status: number, message: string) => renderPartyForm(
+      req, res.status(status), values, id,
+      resolveBoardDetailPartyMembers(original.party).map(member => member.name).reverse(), message
+    );
+    if (values.yearmonth !== existing.yearmonth) {
+      return renderError(409, '開催月が変更されました。画面を開き直してください。');
+    }
+    if (!values.title || damage === null
+      || !['full', 'agro', 'rank2', 'rank3'].includes(values.mode)
+      || !['all', 'clan', 'self'].includes(values.visibility) || (values.visibility === 'clan' && !user.discordServer?.trim())) {
+      return renderError(400, 'タイトル、ダメージ、種別、公開範囲を確認してください。');
+    }
+
+    const article = {
+      ...original,
+      mode: values.mode,
+      damage,
+      authorid: user.googleUserId,
+      authorname: user.displayName,
+      authorName: user.displayName,
+      postTitle: values.title,
+      postComment: values.comment,
+      visibility: values.visibility
+    };
+    applyAuthorDiscordServer(article, user.discordServer || '');
+    await upsertBoardPost({
+      legacyId: id, yearmonth: existing.yearmonth, postKind: 'party', article,
+      battleTimeSeconds: null, battleDateIso: null, authorId: user.googleUserId, authorName: user.displayName
+    });
+    return res.redirect('/board/' + encodeURIComponent(id));
+  } catch (error) {
+    console.error('Failed to save board party post:', error);
+    return res.status(503).send('編成記事の保存に失敗しました');
+  }
+});
+
 // 記事差分ページ
 router.get('/:id/diff', async (req, res) => {
   try {
     const auth = getAuthViewData(req);
     const sourceRow = await getCurrentMonthBoardPostByLegacyId(req.params.id);
-    if (!sourceRow || !canViewArticle(boardRowToArticle(sourceRow), req.session.user)) {
+    if (!sourceRow || sourceRow.post_kind === 'party' || !canViewArticle(boardRowToArticle(sourceRow), req.session.user)) {
       return res.status(404).send('記事がありません');
     }
 
@@ -835,7 +823,7 @@ router.post('/:id/diff/timelog', async (req, res) => {
   try {
     const auth = getAuthViewData(req);
     const sourceRow = await getCurrentMonthBoardPostByLegacyId(req.params.id);
-    if (!sourceRow || !canViewArticle(boardRowToArticle(sourceRow), req.session.user)) {
+    if (!sourceRow || sourceRow.post_kind === 'party' || !canViewArticle(boardRowToArticle(sourceRow), req.session.user)) {
       return res.status(404).send('記事がありません');
     }
 
@@ -895,7 +883,7 @@ router.post('/:id/diff/article/:targetId', async (req, res) => {
   try {
     const auth = getAuthViewData(req);
     const sourceRow = await getCurrentMonthBoardPostByLegacyId(req.params.id);
-    if (!sourceRow || !canViewArticle(boardRowToArticle(sourceRow), req.session.user)) {
+    if (!sourceRow || sourceRow.post_kind === 'party' || !canViewArticle(boardRowToArticle(sourceRow), req.session.user)) {
       return res.status(404).send('記事がありません');
     }
 
@@ -913,7 +901,7 @@ router.post('/:id/diff/article/:targetId', async (req, res) => {
     }
 
     const targetRow = await getCurrentMonthBoardPostByLegacyId(targetId);
-    if (!targetRow || !canViewArticle(boardRowToArticle(targetRow), req.session.user)) {
+    if (!targetRow || targetRow.post_kind === 'party' || !canViewArticle(boardRowToArticle(targetRow), req.session.user)) {
       return res.status(404).send('比較先の記事がありません');
     }
 
@@ -966,6 +954,18 @@ router.get('/:id', async (req, res) => {
     const currentUserSession = req.session.user as any;
     const canEdit = canEditArticle(data, currentUserSession);
     const showOwnerOnlyMessage = !!currentUserSession && !canEdit;
+    let canAddFormation = false;
+    let formationAvailabilityError = '';
+    if (auth.googleUserId && row.legacy_id && row.mode === 'full'
+      && isFiveCharacterParty(partyMembers.map(member => member.name)) && parseFormationDamage(row.damage) !== null) {
+      try {
+        const battle = await getBoardBattleSettings();
+        canAddFormation = row.yearmonth === battle.yearmonth && resolveFormationBossIndex(row.bossname, battle.bossname) !== null;
+      } catch (error) {
+        console.error('Failed to check whether the article can be added to formations:', error);
+        formationAvailabilityError = '編成に追加できるか確認できませんでした。再読み込みしてください。';
+      }
+    }
     res.render('board-detail', {
       pageTitle: `${resolveArticleDisplayTitle(data)} - 掲示板`,
       currentPage: 'board',
@@ -975,6 +975,8 @@ router.get('/:id', async (req, res) => {
       ubRows,
       id: row.legacy_id || row.id,
       canEdit,
+      canAddFormation,
+      formationAvailabilityError,
       showOwnerOnlyMessage
     });
   } catch (error) {
@@ -1042,6 +1044,13 @@ router.get('/:id/edit', async (req, res) => {
     if (!ensureArticleEditableByUser(data, req, res)) {
       return;
     }
+    if (row.post_kind === 'party') {
+      return renderPartyForm(req, res, {
+        yearmonth: row.yearmonth, title: resolveArticleDisplayTitle(data),
+        damage: String(row.damage), mode: row.mode, visibility: String(data.visibility),
+        comment: typeof data.postComment === 'string' ? data.postComment : ''
+      }, row.legacy_id || row.id, resolveBoardDetailPartyMembers(data.party).map(member => member.name).reverse());
+    }
     const partyMembers = resolveBoardDetailPartyMembers(data.party);
     const ubRows = resolveBoardDetailUbRows(data);
     res.render('board-edit', {
@@ -1099,6 +1108,7 @@ router.post('/save', async (req, res) => {
 
     let legacyId = String(req.body.id || nowId);
     let article: ParsedArticle | TimelineInfo;
+    let existingRow: BoardSupabaseRow | null;
 
     if (typeof timelineInfoRaw === 'string' && timelineInfoRaw.trim().length > 0) {
       const parsedTimelineInfo = JSON.parse(timelineInfoRaw);
@@ -1107,7 +1117,7 @@ router.post('/save', async (req, res) => {
       }
 
       legacyId = parsedTimelineInfo.uniqueId || legacyId;
-      const existingRow = await getAnyBoardPostByLegacyId(legacyId);
+      existingRow = await getAnyBoardPostByLegacyId(legacyId);
       if (existingRow) {
         const existingArticle = boardRowToArticle(existingRow);
         if (!canEditArticle(existingArticle, userSession)) {
@@ -1162,7 +1172,7 @@ router.post('/save', async (req, res) => {
         article.ubTimes = parsed.ubTimes;
       }
 
-      const existingRow = await getAnyBoardPostByLegacyId(legacyId);
+      existingRow = await getAnyBoardPostByLegacyId(legacyId);
       if (existingRow) {
         const existingArticle = boardRowToArticle(existingRow);
         if (!canEditArticle(existingArticle, userSession)) {
@@ -1171,10 +1181,13 @@ router.post('/save', async (req, res) => {
       }
     }
 
+    if (existingRow?.post_kind === 'party') {
+      return res.status(409).send('編成記事は編成記事の編集画面から保存してください');
+    }
     const savedRow = await upsertBoardPost({
       legacyId,
       yearmonth,
-      article,
+      article: existingRow ? { ...article, party: boardRowToArticle(existingRow).party } : article,
       battleTimeSeconds: normalizeBattleTimeSeconds((article as ParsedArticle).battleTime),
       battleDateIso: normalizeBattleDateIso((article as ParsedArticle).battleDate),
       authorId: sessionGoogleUserId,

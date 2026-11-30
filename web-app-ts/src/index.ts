@@ -23,6 +23,7 @@ import { getBaseDate } from './utils/baseDate';
 import { buildClanPlan } from './utils/clanPlan';
 import { decrypt, encrypt } from './utils/encrypt';
 import { buildClanAttackMemberStatus, sortClanAttackMembers } from './utils/attackStatus';
+import { createClanFormationsRouter } from './routes/clanFormations';
 
 // Firebase Admin SDK 初期化
 let adminDb: Firestore | null = null;
@@ -576,6 +577,30 @@ app.get('/clan-plan', ensureDiscordServerLinked, async (req, res) => {
     });
   }
 });
+
+app.use('/clan-formations', createClanFormationsRouter(async req => {
+  const user = req.session.user;
+  if (!user?.googleUserId) return null;
+  const config = getSupabaseConfig();
+  if (!config) throw new Error('Supabase is not configured');
+  const profile = await supabaseSelectUserProfileByGoogleUserId(config, user.googleUserId);
+  const server = profile?.discordServer?.trim() || '';
+  const discordId = profile?.discordId?.trim();
+  const clanid = normalizeDiscordServerToClanId(server);
+  if (!clanid || !discordId) return null;
+
+  const [clan, members] = await Promise.all([
+    supabaseSelectClanByDiscordServer(config, server),
+    supabaseSelectClanMembersByDiscordServer(config, server)
+  ]);
+  const member = members.find(row => row.memberid === discordId);
+  if (!clan || !member) return null;
+  return {
+    config, clanid, clanName: clan.name, members, member,
+    viewer: { googleUserId: user.googleUserId, discordServer: server },
+    delegateIds: member.role === 'member' ? await supabaseSelectDelegateIdsForOperator(config, clanid, discordId) : []
+  };
+}, getAuthViewData));
 
 app.get('/clan-management', ensureDiscordServerLinked, async (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');

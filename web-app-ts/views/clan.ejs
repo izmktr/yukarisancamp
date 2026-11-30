@@ -1,6 +1,9 @@
 <div class="page-content clan-page clan-workspace" id="clan-page" data-base-date="<%= clanPageData && clanPageData.baseDate ? clanPageData.baseDate : '' %>">
     <% const data = clanPageData || { discordServer: '', clan: null, members: [], currentMember: null, operableMembers: [], attackHistories: [], bossNames: [], bossHp: [], baseDate: '', refreshToken: 'none:0', loadError: '' }; %>
     <%- include('partials/clan-page-header', { pageLabel: 'クラン', clanName: data.clan && data.clan.name ? data.clan.name : '未登録', description: 'ボスの進行状況を確認し、攻撃を記録します。' }) %>
+    <% if (data.clan && data.currentMember) { %>
+        <p><a href="/clan-formations" class="btn btn-primary">編成編集</a></p>
+    <% } %>
     <%
         const allMembers = Array.isArray(data.members) ? data.members : [];
         const operableMembers = Array.isArray(data.operableMembers) ? data.operableMembers : [];
