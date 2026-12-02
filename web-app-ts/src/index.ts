@@ -24,6 +24,7 @@ import { buildClanPlan } from './utils/clanPlan';
 import { decrypt, encrypt } from './utils/encrypt';
 import { buildClanAttackMemberStatus, sortClanAttackMembers } from './utils/attackStatus';
 import { createClanFormationsRouter } from './routes/clanFormations';
+import { canEditClanFormations, loadClanFormationView } from './services/clanFormationView';
 
 // Firebase Admin SDK 初期化
 let adminDb: Firestore | null = null;
@@ -491,6 +492,7 @@ app.get('/clan-data', ensureDiscordServerLinked, async (req, res) => {
 });
 
 app.get('/clan-data/member/:memberId', ensureDiscordServerLinked, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const config = getSupabaseConfig();
   const userSession = req.session.user as any;
   const googleUserId = typeof userSession?.googleUserId === 'string' ? userSession.googleUserId : '';
@@ -525,6 +527,26 @@ app.get('/clan-data/member/:memberId', ensureDiscordServerLinked, async (req, re
       return;
     }
 
+    let formations: Awaited<ReturnType<typeof loadClanFormationView>> | null = null;
+    let formationError = '';
+    let canEditFormations = false;
+    try {
+      const clanid = normalizeDiscordServerToClanId(discordServer);
+      if (!clanid) throw new Error('Invalid clan ID');
+      const currentMember = clanDataPage.members.find(candidate => candidate.memberid === profile?.discordId?.trim());
+      if (!currentMember || profile?.discordServer?.trim() !== discordServer) {
+        formationError = '編成を見るには、クランに所属するDiscordアカウントを連携してください。';
+      } else {
+        formations = await loadClanFormationView(config, { clanid, memberid: memberId }, { googleUserId, discordServer });
+        const delegateIds = currentMember.role === 'member' && currentMember.memberid !== memberId
+          ? await supabaseSelectDelegateIdsForOperator(config, clanid, currentMember.memberid) : [];
+        canEditFormations = canEditClanFormations({ member: currentMember, delegateIds }, memberId);
+      }
+    } catch (error) {
+      console.error('Failed to load member formations:', error);
+      formationError = '編成の読み込みに失敗しました。ページを再読み込みしてください。';
+    }
+
     res.render('clan-member', {
       pageTitle: `${member.name || 'Unknown'}の履歴`,
       currentPage: 'clan-data',
@@ -534,6 +556,10 @@ app.get('/clan-data/member/:memberId', ensureDiscordServerLinked, async (req, re
         member,
         bossNames: clanDataPage.bossNames,
         histories: clanDataPage.bossHistories.filter((history) => String(history.memberid) === memberId),
+        formations,
+        formationError,
+        canEditFormations,
+        baseDate: clanDataPage.baseDate,
         startDate: clanDataPage.startDate,
         endDate: clanDataPage.endDate
       },

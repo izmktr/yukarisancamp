@@ -30,37 +30,6 @@
         <p>このメンバーの編成は閲覧のみできます。</p>
       <% } %>
     <% } %>
-    <% const columnCount = data.editable ? 5 : 4; %>
-    <p id="formation-source-error" role="status"><%= data.sourceError %></p>
-    <noscript><p>編成を表示・編集するにはJavaScriptを有効にしてください。</p></noscript>
-    <table class="formation-table" role="table" aria-label="ボス別の登録編成">
-      <thead role="rowgroup">
-        <tr role="row"><th scope="col">ボス</th><th scope="col">コピー元</th><th scope="col">編成</th><th scope="col">ダメージ</th><% if (data.editable) { %><th scope="col">操作</th><% } %></tr>
-      </thead>
-      <% data.bosses.forEach(boss => { %>
-        <tbody role="rowgroup" data-formation-boss="<%= boss.index %>">
-          <tr class="formation-boss-heading" role="row">
-            <th scope="rowgroup" colspan="<%= columnCount %>">
-              <span class="formation-boss-label">
-                <% if (boss.imageUrl) { %><img src="<%= boss.imageUrl %>" alt="" width="32" height="32" /><% } %>
-                <%= boss.index %>ボス<%= boss.name ? '：' + boss.name : '' %>
-              </span>
-            </th>
-          </tr>
-          <tr data-formation-empty><td colspan="<%= columnCount %>">未登録</td></tr>
-        </tbody>
-      <% }); %>
-    </table>
-    <textarea id="formation-data" hidden><%= JSON.stringify(data) %></textarea>
-    <template id="formation-row-template">
-      <tr class="formation-row" role="row">
-        <td class="formation-indent"></td>
-        <td data-label="コピー元" data-source></td>
-        <td data-label="編成"><div class="formation-party" data-party></div></td>
-        <td data-label="ダメージ" data-damage></td>
-        <% if (data.editable) { %><td data-label="操作"><div class="formation-actions" data-actions></div><div class="formation-row-error" data-error role="status"></div></td><% } %>
-      </tr>
-    </template>
-    <script defer src="/scripts/clan-formations.js"></script>
+    <%- include('partials/clan-formation-table', { data }) %>
   <% } %>
 </div>

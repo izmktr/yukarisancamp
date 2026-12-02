@@ -7,6 +7,10 @@ const board = require('../src/services/boardSupabase');
 const characters = require('../src/services/characterSupabase');
 const store = require('../src/services/clanFormationSupabase');
 const { createClanFormationsRouter } = require('../src/routes/clanFormations');
+const { canEditClanFormations, loadClanFormationView } = require('../src/services/clanFormationView');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
 
 const owner = { memberid: '100', name: 'Owner', role: 'member' };
 const peer = { memberid: '200', name: 'Peer', role: 'member' };
@@ -148,16 +152,29 @@ test('same-clan members can view; only owner, delegate and clan officers can edi
   assert.equal(remove.mock.callCount(), 1);
 });
 
-test('member history links to its own read-only formations even for an editor, outside the global tabs', async t => {
+test('member page embeds read-only formations and links editors to the selected member, outside the global tabs', async t => {
   const render = (view, data) => ejs.renderFile(path.join(__dirname, '../views', `${view}.ejs`), data);
   const request = setup(t, context({ ...peer, role: 'leader' }));
   const list = t.mock.method(store, 'listClanFormations', async () => [entry]);
   t.mock.method(board, 'listBoardSourceAccessForMonth', async () => []);
-  const memberPage = await render('clan-member', { clanMemberPageData: { member: owner }, errorMessage: '' });
-  const href = memberPage.match(/href="([^"]+)"[^>]*>編成を見る<\/a>/)[1].replace('&amp;', '&');
+  const formations = await loadClanFormationView(context().config, scope, context().viewer);
+  const memberData = { member: owner, formations, canEditFormations: true };
+  const memberPage = await render('clan-member', { clanMemberPageData: memberData, errorMessage: '' });
+  assert.equal((memberPage.match(/data-formation-boss=/g) || []).length, 5);
+  assert.doesNotMatch(memberPage, /編成を見る|data-actions/);
+  const embedded = JSON.parse(memberPage.match(/<textarea id="formation-data" hidden>([\s\S]*?)<\/textarea>/)[1]
+    .replace(/&#34;/g, '"').replace(/&quot;/g, '"'));
+  assert.equal(embedded.editable, false);
+  assert.deepEqual(embedded.rows[0].party.map(character => character.name), names);
+  assert.equal(embedded.rows[0].sourceId, null);
+  const readOnly = await render('clan-member', { clanMemberPageData: { ...memberData, canEditFormations: false }, errorMessage: '' });
+  assert.doesNotMatch(readOnly, /編成編集/);
+  const href = memberPage.match(/href="([^"]+)"[^>]*>編成編集<\/a>/)[1];
   const url = new URL(href, 'https://example.invalid');
   assert.equal(url.pathname, '/clan-formations');
-  const view = await request('/', null, Object.fromEntries(url.searchParams));
+  assert.equal(url.searchParams.get('member'), owner.memberid);
+  assert.equal(url.searchParams.has('view'), false);
+  const view = await request('/', null, { member: owner.memberid, view: '1' });
   assert.equal(view.status, 200);
   assert.deepEqual(list.mock.calls[0].arguments[1], scope);
   assert.equal(view.body.currentPage, 'clan-data');
@@ -176,4 +193,91 @@ test('member history links to its own read-only formations even for an editor, o
   });
   assert.doesNotMatch(layout.match(/<nav class="tabs">[\s\S]*?<\/nav>/)[0], /href="\/clan-formations"/);
   assert.match(layout, /\/styles\/clan-pages\.css/);
+});
+
+const source = ts.createSourceFile('index.ts',
+  fs.readFileSync(path.join(__dirname, '../src/index.ts'), 'utf8'), ts.ScriptTarget.Latest, true);
+const memberRoute = source.statements.find(node => ts.isExpressionStatement(node)
+  && ts.isCallExpression(node.expression)
+  && node.expression.arguments[0]?.text === '/clan-data/member/:memberId');
+const memberHandler = memberRoute.expression.arguments.at(-1).getText(source);
+
+function memberRequest(overrides = {}) {
+  const errors = [];
+  const sandbox = {
+    module: { exports: {} },
+    getSupabaseConfig: () => context().config,
+    supabaseSelectUserProfileByGoogleUserId: async () => ({ discordServer: scope.clanid, discordId: peer.memberid }),
+    isNonEmptyTrimmedString: value => typeof value === 'string' && value.trim().length > 0,
+    getSessionDiscordServer: () => scope.clanid,
+    normalizeDiscordServerToClanId: value => value,
+    loadClanDataPagePayload: async () => ({
+      clan: { clanid: scope.clanid, name: 'Clan' }, members: [owner, peer], bossNames: [],
+      bossHistories: [{ memberid: owner.memberid, day: '2026-09-02' }, { memberid: peer.memberid, day: '2026-09-02' }],
+      baseDate: '2026-09-02', startDate: '2026-09-01', endDate: '2026-09-05'
+    }),
+    loadClanFormationView, canEditClanFormations,
+    supabaseSelectDelegateIdsForOperator: async () => [],
+    getAuthViewData: () => ({}),
+    console: { error: (...args) => errors.push(args) },
+    ...overrides
+  };
+  vm.runInNewContext(ts.transpileModule(`module.exports = ${memberHandler};`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS }
+  }).outputText, sandbox);
+  return async (memberId = owner.memberid) => {
+    const result = { status: 200, errors };
+    const response = {
+      set() { return this; },
+      status(code) { result.status = code; return this; },
+      render(view, body) { result.view = view; result.body = body; },
+      redirect(url) { result.redirect = url; }
+    };
+    await sandbox.module.exports({ params: { memberId }, session: { user: { googleUserId: 'peer' } } }, response);
+    return result;
+  };
+}
+
+test('member route scopes embedded formations and uses the existing owner, delegate and officer editing rules', async t => {
+  setup(t);
+  const list = t.mock.method(store, 'listClanFormations', async () => [entry]);
+  t.mock.method(board, 'listBoardSourceAccessForMonth', async () => []);
+  for (const [member, delegates, editable] of [
+    [peer, [], false], [owner, [], true], [peer, [owner.memberid], true],
+    [{ ...peer, role: 'officer' }, [], true], [{ ...peer, role: 'leader' }, [], true]
+  ]) {
+    const request = memberRequest({
+      supabaseSelectUserProfileByGoogleUserId: async () => ({ discordServer: scope.clanid, discordId: member.memberid }),
+      supabaseSelectDelegateIdsForOperator: async () => delegates,
+      loadClanDataPagePayload: async () => ({
+        clan: { clanid: scope.clanid }, members: [owner, member], bossNames: [],
+        bossHistories: [], baseDate: '2026-09-02', startDate: '2026-09-01', endDate: '2026-09-05'
+      })
+    });
+    const result = await request();
+    assert.equal(result.body.clanMemberPageData.canEditFormations, editable);
+    assert.deepEqual(list.mock.calls.at(-1).arguments[1], scope);
+    assert.equal((await request('outside')).status, 404);
+  }
+  const calls = list.mock.callCount();
+  const noMember = await memberRequest({
+    supabaseSelectUserProfileByGoogleUserId: async () => ({ discordServer: scope.clanid, discordId: 'outside' })
+  })();
+  assert.equal(noMember.body.clanMemberPageData.formations, null);
+  assert.match(noMember.body.clanMemberPageData.formationError, /Discordアカウントを連携/);
+  assert.equal(list.mock.callCount(), calls);
+});
+
+test('formation load failure is explicit while member history remains available', async t => {
+  setup(t);
+  t.mock.method(store, 'listClanFormations', async () => { throw new Error('Database unavailable'); });
+  const result = await memberRequest()();
+  assert.equal(result.errors.length, 1);
+  const data = result.body.clanMemberPageData;
+  assert.equal(data.canEditFormations, false);
+  assert.equal(data.histories.length, 1);
+  assert.equal(data.histories[0].memberid, owner.memberid);
+  const html = await ejs.renderFile(path.join(__dirname, '../views/clan-member.ejs'), result.body);
+  assert.match(html, /role="alert">編成の読み込みに失敗/);
+  assert.match(html, /data-history-day-button/);
 });

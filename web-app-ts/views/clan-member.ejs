@@ -3,7 +3,7 @@
   <%- include('partials/clan-page-header', {
     pageLabel: 'メンバー履歴',
     clanName: data && data.clan && data.clan.name ? data.clan.name : '未登録',
-    description: data && data.member ? `${data.member.name || 'Unknown'}さんのクラバト5日分の凸履歴です。` : 'メンバー履歴'
+    description: data && data.member ? `${data.member.name || 'Unknown'}さんの編成とクラバト5日分の凸履歴です。` : 'メンバー履歴'
   }) %>
 
   <% if (errorMessage) { %>
@@ -11,9 +11,21 @@
     <p><a href="/clan-data">メンバー一覧へ戻る</a></p>
   <% } else if (data) { %>
     <p><a href="/clan-data">メンバー一覧へ戻る</a></p>
-    <p><a href="/clan-formations?member=<%= encodeURIComponent(data.member.memberid) %>&amp;view=1" class="btn btn-primary">編成を見る</a></p>
+    <section class="clandata-section clan-member-formations" aria-labelledby="member-formations-title">
+      <h3 id="member-formations-title">登録編成</h3>
+      <% if (data.canEditFormations) { %>
+        <p><a href="/clan-formations?member=<%= encodeURIComponent(data.member.memberid) %>" class="btn btn-primary">編成編集</a></p>
+      <% } %>
+      <% if (data.formationError) { %>
+        <p role="alert"><%= data.formationError %></p>
+      <% } %>
+      <% if (data.formations) { %>
+        <p>開催：<%= data.formations.yearmonth.slice(0, 4) %>年<%= Number(data.formations.yearmonth.slice(4)) %>月</p>
+        <%- include('partials/clan-formation-table', { data: { ...data.formations, editable: false } }) %>
+      <% } %>
+    </section>
     <section class="clandata-section clan-member-history-detail">
-      <h3><%= data.member.name || 'Unknown' %></h3>
+      <h3>凸履歴</h3>
       <%
         const bossNames = Array.isArray(data.bossNames) ? data.bossNames : [];
         const histories = Array.isArray(data.histories) ? data.histories : [];
@@ -30,9 +42,8 @@
             const day = String(date.getDate()).padStart(2, '0');
             dates.push(`${year}-${month}-${day}`);
           }
-        } else {
-          dates.push(...Array.from(new Set(histories.map((history) => String(history.day || '')).filter(Boolean))).sort());
         }
+        const selectedDate = dates.find(date => date >= data.baseDate) || dates[dates.length - 1];
         const formatDate = (dateValue) => {
           const date = new Date(`${dateValue}T00:00:00`);
           return Number.isNaN(date.getTime()) ? dateValue : `${dateValue}（${['日', '月', '火', '水', '木', '金', '土'][date.getDay()]}）`;
@@ -44,8 +55,15 @@
         };
       %>
       <p class="clan-member-history-period"><%= startDate %> ～ <%= endDate %></p>
+      <% if (dates.length) { %>
+      <div class="clan-member-history-days" role="group" aria-label="凸履歴の日付">
+        <% dates.forEach((date, index) => { %>
+          <button type="button" class="btn" data-history-day-button="<%= date %>" aria-pressed="<%= date === selectedDate %>" aria-controls="member-history-table"><%= index + 1 %>日目</button>
+        <% }); %>
+      </div>
+      <noscript><p>日付を切り替えるにはJavaScriptを有効にしてください。</p></noscript>
       <div class="clan-member-history-table-wrapper">
-        <table class="clan-member-history-table">
+        <table class="clan-member-history-table" id="member-history-table" aria-label="選択した日の凸履歴">
           <thead>
             <tr>
               <th>日</th>
@@ -55,8 +73,8 @@
               <th>状態</th>
             </tr>
           </thead>
-          <tbody>
             <% dates.forEach((date) => { %>
+              <tbody data-history-day="<%= date %>" <%- date === selectedDate ? '' : 'hidden' %>>
               <% const dayHistories = histories.filter((history) => String(history.day || '') === date).sort((left, right) => Number(left.sortie) - Number(right.sortie) || Number(right.overtime) - Number(left.overtime)); %>
               <% if (dayHistories.length === 0) { %>
                 <tr>
@@ -77,10 +95,14 @@
                   </tr>
                 <% }); %>
               <% } %>
+              </tbody>
             <% }); %>
-          </tbody>
         </table>
       </div>
+      <script defer src="/scripts/clan-member.js"></script>
+      <% } else { %>
+        <p role="status">開催期間が設定されていません。</p>
+      <% } %>
     </section>
   <% } %>
 </div>

@@ -97,6 +97,7 @@ test('history tables group self and proxy members, with damage between boss and 
       bossNames: ['Boss'], loadError: ''
     }
   });
+
   const tables = html.match(/<table class="clan-attack-history-table">[\s\S]*?<\/table>/g);
   assert.equal(tables.length, 2);
   assert.match(tables[0], /<caption>Self<\/caption>/);
@@ -108,4 +109,30 @@ test('history tables group self and proxy members, with damage between boss and 
   assert.match(tables[0], /clan-history-display">0<\/span>/);
   assert.match(tables[1], /clan-history-display">-<\/span>/);
   assert.match(tables[0], /data-original-damage="123456"/);
+});
+
+test('member history offers five days, defaults to the battle day and clamps before or after the event', async () => {
+  for (const [baseDate, selected] of [
+    ['2026-10-25', 1], ['2026-10-26', 1], ['2026-10-28', 3], ['2026-10-30', 5], ['2026-11-01', 5]
+  ]) {
+    const html = await ejs.renderFile(path.join(__dirname, '../views/clan-member.ejs'), {
+      clanMemberPageData: {
+        member: { memberid: '200', name: 'Member' }, baseDate,
+        startDate: '2026-10-26', endDate: '2026-10-30', bossNames: ['Boss'],
+        histories: [{ ...history, day: '2026-10-28', damage: 0 }, { ...history, day: '2026-10-28', damage: null, overtime: 60 }]
+      }, errorMessage: ''
+    });
+    const buttons = [...html.matchAll(/<button[^>]+data-history-day-button="([^"]+)"[^>]+aria-pressed="([^"]+)"[^>]*>(\d)日目<\/button>/g)];
+    assert.equal(buttons.length, 5);
+    assert.deepEqual(buttons.filter(button => button[2] === 'true').map(button => Number(button[3])), [selected]);
+    const groups = [...html.matchAll(/<tbody data-history-day="([^"]+)"([^>]*)>([\s\S]*?)<\/tbody>/g)];
+    assert.equal(groups.length, 5);
+    assert.equal(groups.filter(group => !group[2].includes('hidden')).length, 1);
+    assert.equal(groups[selected - 1][2].includes('hidden'), false);
+    assert.match(groups[0][3], /凸履歴なし/);
+    assert.match(groups[2][3], /rowspan="2"/);
+    assert.match(groups[2][3], /history-damage">0<\/td>/);
+    assert.match(groups[2][3], /history-damage">-<\/td>/);
+    assert.match(groups[2][3], /持越 60秒/);
+  }
 });

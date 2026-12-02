@@ -1,35 +1,23 @@
 import { Request, Response, Router } from 'express';
-import { boardRowToArticle, getBoardBattleSettings, getBoardPostByLegacyIdForMonth, listBoardSourceAccessForMonth } from '../services/boardSupabase';
+import { boardRowToArticle, getBoardBattleSettings, getBoardPostByLegacyIdForMonth } from '../services/boardSupabase';
 import {
-  ClanFormationRow, FormationScope, FormationStoreConfig, deleteClanFormation, getClanFormation,
-  listClanFormations, saveClanFormation
+  FormationScope, FormationStoreConfig, deleteClanFormation, getClanFormation,
+  saveClanFormation
 } from '../services/clanFormationSupabase';
-import { resolveCharacterImageUrl } from '../services/characterSupabase';
+import {
+  FormationClanContext, canEditClanFormations as canEdit, loadClanFormationView,
+  presentFormationRows as presentRows
+} from '../services/clanFormationView';
 import { canViewArticle } from '../utils/boardAccess';
 import { isFiveCharacterParty, parseFormationDamage, resolveBoardDetailPartyMembers, resolveFormationBossIndex } from '../utils/boardParty';
 
-type Member = { memberid: string; name: string; role: 'member' | 'officer' | 'leader' };
-
-export type FormationClanContext = {
-  config: FormationStoreConfig;
-  clanid: string;
-  clanName: string;
-  viewer: { googleUserId: string; discordServer: string };
-  member: Member;
-  members: Member[];
-  delegateIds: string[];
-};
+export type { FormationClanContext } from '../services/clanFormationView';
 
 class FormationError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-function canEdit(context: FormationClanContext, memberId: string): boolean {
-  return context.member.memberid === memberId || context.member.role === 'leader' || context.member.role === 'officer'
-    || context.delegateIds.includes(memberId);
-}
-
-function requireTarget(context: FormationClanContext, value: unknown): Member {
+function requireTarget(context: FormationClanContext, value: unknown): FormationClanContext['member'] {
   const member = context.members.find(member => member.memberid === value);
   if (!member) throw new FormationError(404, '指定されたメンバーが見つかりません。');
   return member;
@@ -39,38 +27,6 @@ function failure(error: unknown, res: Response): Response {
   if (error instanceof FormationError) return res.status(error.status).json({ error: error.message });
   console.error('Clan formation request failed:', error);
   return res.status(503).json({ error: '編成登録の処理に失敗しました。再試行してください。' });
-}
-
-function renderParty(names: string[]) {
-  return names.map(name => ({ name, imageUrl: resolveCharacterImageUrl(name) }));
-}
-
-async function presentRows(rows: ClanFormationRow[], yearmonth: string, viewer: FormationClanContext['viewer']) {
-  const ids = [...new Set(rows.flatMap(row => row.source_board_id ? [row.source_board_id] : []))];
-  const visible = new Set<string>();
-  let sourceError = '';
-  try {
-    for (let i = 0; i < ids.length; i += 100) {
-      for (const source of await listBoardSourceAccessForMonth(ids.slice(i, i + 100), yearmonth)) {
-        if (source.legacy_id && canViewArticle({
-          author_id: source.author_id, visibility: source.raw_visibility ?? source.visibility,
-          authorclanid: source.raw_authorclanid, setting: { discord_server: source.raw_discord_server }
-        }, viewer)) visible.add(source.legacy_id);
-      }
-    }
-  } catch (error) {
-    console.error('Failed to check formation source links:', error);
-    sourceError = '掲示板のコピー元リンクを確認できませんでした。編成は保存済みです。';
-  }
-
-  return {
-    sourceError,
-    rows: rows.map(row => ({
-      id: row.id, bossIndex: row.boss_index, party: renderParty(row.party), damage: row.damage,
-      rental: row.rental_character, version: row.updated_at,
-      sourceId: row.source_board_id && visible.has(row.source_board_id) ? row.source_board_id : null
-    }))
-  };
 }
 
 export function createClanFormationsRouter(
@@ -95,15 +51,12 @@ export function createClanFormationsRouter(
         return res.status(403).render('clan-formations', { ...renderData, data: null, error: '編成登録を見るには、クランに所属するDiscordアカウントを連携してください。' });
       }
       const target = req.query.member === undefined ? context.member : requireTarget(context, req.query.member);
-      const battle = await getBoardBattleSettings();
-      const scope = { clanid: context.clanid, memberid: target.memberid, yearmonth: battle.yearmonth };
-      const result = await presentRows(await listClanFormations(context.config, scope), battle.yearmonth, context.viewer);
+      const result = await loadClanFormationView(context.config, { clanid: context.clanid, memberid: target.memberid }, context.viewer);
       return res.render('clan-formations', {
         ...renderData, error: '', data: {
-          ...result, clanName: context.clanName, yearmonth: battle.yearmonth, memberId: target.memberid, memberName: target.name,
+          ...result, clanName: context.clanName, memberId: target.memberid, memberName: target.name,
           members: context.members.map(member => ({ id: member.memberid, name: member.name })),
-          editable: !memberView && canEdit(context, target.memberid),
-          bosses: battle.bossname.map((name, i) => ({ index: i + 1, name, imageUrl: resolveCharacterImageUrl(name) }))
+          editable: !memberView && canEdit(context, target.memberid)
         }
       });
     } catch (error) {
